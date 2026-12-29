@@ -473,7 +473,13 @@
   .flow-chip.on .fc-n{background:var(--brand);}
   .flow-arr{flex:0 0 18px;align-self:center;height:2px;background:var(--border-strong);position:relative;}
   .flow-arr:after{content:"";position:absolute;right:-1px;top:-3px;border:4px solid transparent;border-left:6px solid var(--border-strong);border-right:0;}
-  @media (max-width:560px){.flow-chip{flex:0 0 76px;}}
+  @media (max-width:560px){
+    .flow-strip{display:flex;flex-wrap:wrap;gap:3px;overflow:visible;padding:2px 0 6px;}
+    .flow-arr{display:none;}
+    .flow-chip{flex:1 1 0;min-width:34px;width:auto;padding:6px 0;}
+    .flow-chip b{font-size:.72rem;white-space:nowrap;}
+    .flow-chip em{font-size:.7rem;white-space:nowrap;}
+  }
   .warn-note{margin:12px 0 0;font-size:.78rem;line-height:1.55;color:#8A5A12;background:#FBF3E3;border-left:3px solid #D9A441;border-radius:6px;padding:8px 10px;}
   .total-note{margin-top:6px;font-size:.74rem;color:var(--ink-soft);background:var(--brand-tint);border-radius:6px;padding:4px 8px;}
   .unit-actions{margin-top:12px;display:flex;justify-content:flex-end;}
@@ -526,7 +532,11 @@
   }
   .sec-title:after{content:"";flex:1;height:1px;background:var(--brand-tint);}
   .unit-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
-  @media (max-width:560px){.unit-grid{grid-template-columns:1fr 1fr;}}
+  .unit-grid{align-items:end;}
+  @media (max-width:560px){
+    .unit-grid{grid-template-columns:1fr 1fr;}
+    .unit-grid label{display:flex;align-items:flex-end;min-height:2.7em;line-height:1.3;}
+  }
   .spray-top{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px;}
   .spray-top label{min-height:2.4em;display:flex;align-items:flex-end;}
   .mini-btn{
@@ -830,7 +840,7 @@
 
 <footer class="app-footer no-print">
   <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener">everlight-ccbu.com</a>
-  <div class="app-version">v2026.12.29-6</div>
+  <div class="app-version">v2026.12.29-8</div>
 </footer>
 
 <!-- 註冊 Service Worker：離線可用 -->

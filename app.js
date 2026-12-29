@@ -42,6 +42,7 @@ function renderMethodsPanel(){
     methodGroupHTML("m_chainTitle", "m_chainLines") +
     methodGroupHTML("m_heatingTitle", "m_heatingLines") +
     methodGroupHTML("m_timeTitle", "m_timeLines") +
+    methodGroupHTML("m_assumeTitle", "m_assumeLines") +
     methodGroupHTML("m_totalTitle", "m_totalLines");
 }
 
@@ -136,24 +137,31 @@ document.getElementById("resetSettingsBtn").addEventListener("click", ()=>{
 
 /* ============================================================
    水洗流程／單元 資料模型
+   ------------------------------------------------------------
+   進水溫度：流程物件裡仍沿用舊欄位名稱 coldWaterTemp（舊存檔才讀得到），
+   畫面上的名稱是「進水溫度」。舊存檔裡的 hotWaterTemp 已不使用。
+   回流水溫：recycledWaterTemp 為 null 代表「自動」（取後一單元的出水溫度），
+   填數字代表手動覆蓋（舊存檔的數字也會被當成手動值，結果與舊版一致）。
+   最終單元：targetTemp 為 null 代表不加熱（水溫＝進水溫度）。
    ============================================================ */
 let processes = [];
 let processIdCounter = 0;
 
 function defaultFirstUnit(){
-  return { type:"singleDrum", waterRatio:5.0, recycledWaterTemp:40, targetTemp:80 };
+  return { type:"doubleDrum", freshWater:0, recycledWaterTemp:null, targetTemp:null };
 }
 function defaultMiddleUnit(){
-  return { type:"singleDrum", waterRatio:5.0, recycleRatio:30, recycledWaterTemp:40, targetTemp:80 };
+  return { type:"doubleDrum", freshWater:5, recycleRatio:30, recycledWaterTemp:null, targetTemp:null };
 }
-function defaultStackedUnit(sprayCount, defaultTemp){
+// 噴淋停留箱：temps 為各噴淋設定溫度（由布進入端到出口端）
+function defaultStackedUnit(temps, minutes, fresh){
   return {
-    type:"stackedWash", waterRatio:5.0, recycleRatio:30, recycledWaterTemp:40,
-    sprayCount, processTime:5, sprayTemps: Array(sprayCount).fill(defaultTemp)
+    type:"stackedWash", freshWater:fresh, recycleRatio:30, recycledWaterTemp:null,
+    sprayCount:temps.length, processTime:minutes, sprayTemps:temps.slice()
   };
 }
 function defaultFinalUnit(){
-  return { waterRatio:3.0, recycleRatio:70 };
+  return { freshWater:2, recycleRatio:70, targetTemp:null };
 }
 
 function createProcess(){
@@ -162,8 +170,14 @@ function createProcess(){
     id: processIdCounter,
     name: T("processNameDefault") + " " + (processes.length + 1),
     fabricSpeed: 40, fabricWeight: 500, fabricLength: 1000,
-    hotWaterTemp: 80, coldWaterTemp: 30,
-    units: [ defaultFirstUnit(), defaultStackedUnit(4,60), defaultStackedUnit(6,90), defaultStackedUnit(6,70), defaultFinalUnit() ]
+    coldWaterTemp: 30,
+    schema: 2, // 2 = 以「新水 L/kg」輸入（舊存檔是單元總水量）
+    // 預設範例＝Erbatech「cpb washing」實機畫面：雙鼓、雙鼓、3 個噴淋停留箱（3/7/7 分）、末端鼓；新水合計 22 L/kg
+    units: [ defaultFirstUnit(), defaultMiddleUnit(),
+      defaultStackedUnit([50,50,50,50], 3, 5),
+      defaultStackedUnit([95,90,80,70,70,60], 7, 5),
+      defaultStackedUnit([60,60,60,50,50,50], 7, 5),
+      defaultFinalUnit() ]
   };
 }
 function addProcess(){
@@ -183,9 +197,57 @@ function unitRole(p, idx){
   return "middle";
 }
 
+/* ---- 進水溫度／回流水溫（自動）----
+   單元 idx 的「出水溫度」＝它送回前一單元的水的溫度：
+   滲濾噴淋洗滌箱取各噴淋溫度平均（與下方「平均分給各噴淋」的算法一致）；
+   單鼓／雙鼓取目標溫度；最終單元沒設目標溫度時＝進水溫度。 */
+function inletTempOf(p){
+  const t = Number(p.coldWaterTemp);
+  return isFinite(t) ? t : 0;
+}
+function hasNumber(v){
+  return v !== null && v !== undefined && v !== "" && isFinite(Number(v));
+}
+function unitOutTemp(p, idx){
+  const u = p.units[idx];
+  const isFinal = idx === p.units.length - 1;
+  if(!isFinal && u.type === "stackedWash" && u.sprayTemps && u.sprayTemps.length){
+    const sum = u.sprayTemps.reduce((a, b) => a + (Number(b) || 0), 0);
+    return sum / u.sprayTemps.length;
+  }
+  if(hasNumber(u.targetTemp)) return Number(u.targetTemp);
+  return inletTempOf(p);
+}
+function autoRecycledTemp(p, idx){
+  return (idx + 1 < p.units.length) ? unitOutTemp(p, idx + 1) : inletTempOf(p);
+}
+function effectiveRecycledTemp(p, idx){
+  const u = p.units[idx];
+  return hasNumber(u.recycledWaterTemp) ? Number(u.recycledWaterTemp) : autoRecycledTemp(p, idx);
+}
+function autoTempText(p, idx){
+  const t = Math.round(autoRecycledTemp(p, idx) * 10) / 10;
+  return T("autoTempPh").replace("{t}", t);
+}
+
 /* ============================================================
    流程卡片 渲染
+   ------------------------------------------------------------
+   每個單元是可收合的卡片（收合時只顯示一行摘要）；
+   展開狀態只存在畫面（uiOpen），不會寫進存檔。
    ============================================================ */
+const uiCollapsed = new Set(); // 已收合的流程卡片 id（只存在畫面）
+const uiOpen = {}; // 流程 id → 目前展開的單元編號（Set）
+function openSet(p){
+  if(!uiOpen[p.id]) uiOpen[p.id] = new Set([0]);
+  return uiOpen[p.id];
+}
+function shiftOpen(p, fromIdx, delta){
+  const next = new Set();
+  openSet(p).forEach(k => next.add(k >= fromIdx ? k + delta : k));
+  uiOpen[p.id] = next;
+}
+
 function renderProcessList(){
   const list = document.getElementById("processList");
   list.innerHTML = processes.map(p => renderProcessCardHTML(p)).join("");
@@ -195,13 +257,14 @@ function renderProcessList(){
 function renderProcessCardHTML(p){
   return `
     <div class="process-card" data-id="${p.id}">
-      <div class="process-card-header open" data-toggle-id="${p.id}">
-        <span class="process-card-chevron open">▾</span>
+      <div class="process-card-header${uiCollapsed.has(p.id) ? "" : " open"}" data-toggle-id="${p.id}">
+        <span class="process-card-chevron${uiCollapsed.has(p.id) ? "" : " open"}">▾</span>
         <input type="text" class="process-name-input" data-id="${p.id}" value="${escapeHtmlE(p.name)}">
+        <button type="button" class="process-card-copy" data-copy-id="${p.id}">${COPY_SVG}<span>${T("copyBtn")}</span></button>
         <button type="button" class="process-card-delete" data-del-id="${p.id}">✕</button>
       </div>
-      <div class="process-card-body" data-body-id="${p.id}" style="display:block;">
-        <div class="row2">
+      <div class="process-card-body" data-body-id="${p.id}" style="display:${uiCollapsed.has(p.id) ? "none" : "block"};">
+        <div class="basic-grid">
           <div class="field">
             <label data-i18n="fabricSpeedLabel">${T("fabricSpeedLabel")}</label>
             <input type="number" class="p-input" data-id="${p.id}" data-field="fabricSpeed" value="${p.fabricSpeed}" min="0">
@@ -215,83 +278,153 @@ function renderProcessCardHTML(p){
             <input type="number" class="p-input" data-id="${p.id}" data-field="fabricLength" value="${p.fabricLength}" min="0">
           </div>
           <div class="field">
-            <label data-i18n="hotWaterTempLabel">${T("hotWaterTempLabel")}</label>
-            <input type="number" class="p-input" data-id="${p.id}" data-field="hotWaterTemp" value="${p.hotWaterTemp}">
-          </div>
-          <div class="field">
             <label data-i18n="coldWaterTempLabel">${T("coldWaterTempLabel")}</label>
             <input type="number" class="p-input" data-id="${p.id}" data-field="coldWaterTemp" value="${p.coldWaterTemp}">
           </div>
         </div>
 
+        <div class="grp-title flow-title"><span>${T("flowTitle")}</span><em>${T("flowNote")}</em></div>
+        <div class="flow-strip" data-flow-id="${p.id}">${flowHTML(p)}</div>
+
         <div class="grp-title" data-i18n="unitsTitle">${T("unitsTitle")}</div>
         <div class="units-rows" data-unitsrows-id="${p.id}">
           ${renderUnitsRowsHTML(p)}
         </div>
-        <button type="button" class="add-row-btn" data-addunit-id="${p.id}" data-i18n="addUnitBtn">${T("addUnitBtn")}</button>
+        <button type="button" class="add-unit-btn" data-addunit-id="${p.id}" data-i18n="addUnitBtn">${T("addUnitBtn")}</button>
       </div>
     </div>
   `;
 }
 
-function renderUnitsRowsHTML(p){
-  return p.units.map((u, idx) => renderUnitRowHTML(p.id, idx, u, unitRole(p, idx))).join("");
+const COPY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>`;
+const MOVE_UP_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`;
+const MOVE_DOWN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
+
+function fmtT(v){ return Math.round(v * 10) / 10; }
+
+function unitShortName(p, idx){
+  if(idx === p.units.length - 1) return T("flowShortFinal");
+  const t = p.units[idx].type;
+  return t === "stackedWash" ? T("flowShortSpray") : (t === "doubleDrum" ? T("flowShortDouble") : T("flowShortSingle"));
+}
+function flowHTML(p){
+  return p.units.map((u, i) => {
+    const on = openSet(p).has(i) ? " on" : "";
+    return `<button type="button" class="flow-chip${on}" data-fidx="${i}"><span class="fc-n">${i+1}</span><b>${unitShortName(p, i)}</b><em>${fmtT(unitOutTemp(p, i))}°C</em></button>` +
+      (i < p.units.length - 1 ? `<span class="flow-arr"></span>` : "");
+  }).join("");
 }
 
-function renderUnitRowHTML(pid, idx, u, role){
-  const isFirst = role === "first", isFinal = role === "final";
-  const label = isFirst ? T("firstUnitLabel") : (isFinal ? T("finalColdUnitLabel") : T("unitLabel"));
-  let html = `<div class="stage-row">
-    <div class="stage-row-top">
-      <span style="font-weight:700;font-size:.85rem;">${idx+1}. ${label}</span>
-      ${(!isFirst && !isFinal) ? `<button type="button" class="stage-row-del" data-pid="${pid}" data-deluidx="${idx}">✕</button>` : ""}
-    </div>`;
+// 每個單元的總水量（L/kg）＝ 新水 ＋ 後一單元送回來的回流水；由最後一個單元往前算
+function unitTotalsPerKg(p){
+  const n = p.units.length;
+  const totals = new Array(n).fill(0);
+  let incoming = 0;
+  for(let i = n - 1; i >= 0; i--){
+    const u = p.units[i];
+    totals[i] = (Number(u.freshWater) || 0) + incoming;
+    const ratio = (i === 0) ? 0 : (Number(u.recycleRatio) || 0) / 100;
+    incoming = totals[i] * ratio;
+  }
+  return totals;
+}
+function totalNoteText(p, idx){
+  const t = Math.round(unitTotalsPerKg(p)[idx] * 100) / 100;
+  return T("totalNote").replace("{t}", t);
+}
+
+// 收合時顯示的一行摘要
+function unitSummary(p, idx){
+  const u = p.units[idx];
+  const isFinal = idx === p.units.length - 1;
+  const tot = Math.round(unitTotalsPerKg(p)[idx] * 100) / 100;
+  const w = `${T("freshShort")} ${Number(u.freshWater) || 0}／${T("totalShort")} ${tot} L/kg`;
+  const minTxt = state.lang === "en" ? " min" : " 分";
+  if(!isFinal && u.type === "stackedWash"){
+    const n = (u.sprayTemps || []).length;
+    return `${n} ${T("sprayWord")} ${T("avgWord")}${fmtT(unitOutTemp(p, idx))}°C｜${w}｜${Number(u.processTime) || 0}${minTxt}`;
+  }
+  if(isFinal || !hasNumber(u.targetTemp)){
+    const tt = hasNumber(u.targetTemp) ? Number(u.targetTemp) + "°C" : `${T("finalNoHeatPh")} ${fmtT(inletTempOf(p))}°C`;
+    return `${tt}｜${w}`;
+  }
+  return `${Number(u.targetTemp)}°C｜${w}`;
+}
+
+function renderUnitsRowsHTML(p){
+  return p.units.map((u, idx) => renderUnitRowHTML(p, idx, u, unitRole(p, idx))).join("");
+}
+
+function unitTitleText(p, idx, role){
+  if(role === "final") return T("finalColdUnitLabel");
+  return getUnitTypeName(p.units[idx].type);
+}
+
+function renderUnitRowHTML(p, idx, u, role){
+  const pid = p.id;
+  const isFirst = role === "first", isFinal = role === "final", isMid = role === "middle";
+  const canUp = isMid && idx > 1;
+  const canDown = isMid && idx < p.units.length - 2;
+  const open = openSet(p).has(idx);
+
+  let html = `<div class="unit-card${open ? " open" : ""}${isFinal ? " is-final" : ""}" data-ucard="${idx}">
+    <div class="unit-head" data-utoggle="${idx}">
+      <span class="unit-num">${idx+1}</span>
+      <div class="unit-title"><b>${unitTitleText(p, idx, role)}${(isFirst || isFinal) ? `<em class="fixed-tag">${T("fixedTag")}</em>` : ""}</b><span class="unit-sum" data-usum="${idx}">${unitSummary(p, idx)}</span></div>
+      ${isMid ? `<button type="button" class="icon-btn" data-moveidx="${idx}" data-dir="-1" title="${T("moveUpBtn")}" aria-label="${T("moveUpBtn")}" ${canUp ? "" : "disabled"}>${MOVE_UP_SVG}</button>
+      <button type="button" class="icon-btn" data-moveidx="${idx}" data-dir="1" title="${T("moveDownBtn")}" aria-label="${T("moveDownBtn")}" ${canDown ? "" : "disabled"}>${MOVE_DOWN_SVG}</button>
+      <button type="button" class="icon-btn del" data-deluidx="${idx}">✕</button>` : ""}
+      <span class="unit-chev">▾</span>
+    </div>
+    <div class="unit-body">`;
 
   if(!isFinal){
-    html += `<div class="field" style="margin-bottom:8px;">
-      <label style="font-size:.74rem;color:var(--ink-soft);font-weight:600;">${T("unitTypeLabel")}</label>
+    html += `<div class="field" style="margin:10px 0 0;">
+      <label>${T("unitTypeLabel")}</label>
       <select class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="type">
         <option value="singleDrum" ${u.type==="singleDrum"?"selected":""}>${T("singleDrum")}</option>
         <option value="doubleDrum" ${u.type==="doubleDrum"?"selected":""}>${T("doubleDrum")}</option>
         <option value="stackedWash" ${u.type==="stackedWash"?"selected":""}>${T("stackedWash")}</option>
       </select>
     </div>`;
-  } else {
-    html += `<div class="field" style="margin-bottom:8px;">
-      <label style="font-size:.74rem;color:var(--ink-soft);font-weight:600;">${T("unitTypeLabel")}</label>
-      <div style="padding:10px 12px;color:var(--ink-soft);font-size:.95rem;">${T("finalColdUnitLabel")}</div>
-    </div>`;
   }
 
-  html += `<div class="stage-row-grid">
-    <div><label>${T("waterRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="waterRatio" value="${u.waterRatio}" step="0.1" min="0"></div>`;
+  html += `<div class="sec-title">${T("sectionWater")}</div><div class="unit-grid">
+    <div><label>${T("waterRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="freshWater" value="${u.freshWater}" step="0.1" min="0"></div>`;
   if(!isFirst){
     html += `<div><label>${T("recycleRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycleRatio" value="${u.recycleRatio}" min="0" max="80"></div>`;
   }
   if(!isFinal){
-    html += `<div><label>${T("recycledWaterTempLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycledWaterTemp" value="${u.recycledWaterTemp}"></div>`;
+    const manual = hasNumber(u.recycledWaterTemp) ? u.recycledWaterTemp : "";
+    html += `<div><label>${T("recycledWaterTempLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycledWaterTemp" value="${manual}" placeholder="${autoTempText(p, idx)}"></div>`;
   }
-  html += `</div>`;
+  html += `</div><div class="total-note" data-utotal="${idx}">${totalNoteText(p, idx)}</div><div class="sec-title">${T("sectionTemp")}</div>`;
 
-  if(!isFinal){
-    if(u.type === "stackedWash"){
-      html += `<div class="row2" style="margin-top:8px;">
-        <div><label style="font-size:.74rem;color:var(--ink-soft);font-weight:600;">${T("sprayCountLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayCount" value="${u.sprayCount}" min="1"></div>
-        <div><label style="font-size:.74rem;color:var(--ink-soft);font-weight:600;">${T("processTimeLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="processTime" value="${u.processTime}" step="0.1" min="0"></div>
+  if(!isFinal && u.type === "stackedWash"){
+    html += `<div class="spray-top">
+        <div><label>${T("sprayCountLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayCount" value="${u.sprayCount}" min="1"></div>
+        <div><label>${T("processTimeLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="processTime" value="${u.processTime}" step="0.1" min="0"></div>
+        <button type="button" class="mini-btn" data-sametemp="${idx}" title="${T("sameTempHint")}">${T("sameTempBtn")}</button>
       </div>
-      <div class="row3" style="margin-top:8px;">
-        ${u.sprayTemps.map((t,si)=>`<div><label style="font-size:.72rem;color:var(--ink-soft);">${T("sprayTempLabel").replace("{i}", si+1)}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayTemp" data-sprayidx="${si}" value="${t}"></div>`).join("")}
+      <div class="spray-grid">
+        ${u.sprayTemps.map((t,si)=>`<div><span>${T("sprayShort").replace("{i}", si+1)}</span><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayTemp" data-sprayidx="${si}" value="${t}"></div>`).join("")}
       </div>`;
-    } else {
-      html += `<div class="field" style="margin-top:8px;">
-        <label style="font-size:.74rem;color:var(--ink-soft);font-weight:600;">${T("targetTempLabel")}</label>
-        <input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="targetTemp" value="${u.targetTemp}">
-      </div>`;
-    }
+  } else {
+    // 鼓式單元與末端單元：留空＝不加熱
+    const manual = hasNumber(u.targetTemp) ? u.targetTemp : "";
+    html += `<div class="unit-grid"><div><label>${T("finalTargetTempLabel")}</label>
+      <input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="targetTemp" value="${manual}" placeholder="${T("finalNoHeatPh")}"></div></div>`;
   }
 
-  html += `</div>`;
+  if(isMid){
+    html += `<div class="unit-actions"><button type="button" class="mini-btn" data-dupidx="${idx}">${T("dupUnitBtn")}</button></div>`;
+  }
+  html += `</div></div>`;
   return html;
+}
+
+function unitsRoot(p){
+  return document.querySelector(`.units-rows[data-unitsrows-id="${p.id}"]`);
 }
 
 function wireProcessCard(p){
@@ -300,6 +433,7 @@ function wireProcessCard(p){
     if(e.target.tagName === "INPUT" || e.target.tagName === "BUTTON" || e.target.closest("button")) return;
     const body = document.querySelector(`.process-card-body[data-body-id="${p.id}"]`);
     const open = body.style.display !== "none";
+    if(open) uiCollapsed.add(p.id); else uiCollapsed.delete(p.id);
     body.style.display = open ? "none" : "block";
     header.classList.toggle("open", !open);
     header.querySelector(".process-card-chevron").classList.toggle("open", !open);
@@ -310,20 +444,57 @@ function wireProcessCard(p){
   document.querySelector(`.process-card-delete[data-del-id="${p.id}"]`).addEventListener("click", ()=>{
     deleteProcess(p.id);
   });
+  document.querySelector(`.process-card-copy[data-copy-id="${p.id}"]`).addEventListener("click", ()=>{
+    copyProcess(p.id);
+  });
   document.querySelectorAll(`.p-input[data-id="${p.id}"]`).forEach(el=>{
     el.addEventListener("input", ()=>{
       p[el.dataset.field] = Number(el.value) || 0;
+      refreshUnitUI(p);
     });
   });
-  document.querySelector(`.add-row-btn[data-addunit-id="${p.id}"]`).addEventListener("click", ()=>{
-    p.units.splice(p.units.length - 1, 0, defaultMiddleUnit());
-    rerenderUnits(p);
+  document.querySelector(`.add-unit-btn[data-addunit-id="${p.id}"]`).addEventListener("click", ()=>{
+    const at = p.units.length - 1;
+    shiftOpen(p, at, 1);
+    p.units.splice(at, 0, defaultMiddleUnit());
+    openSet(p).add(at);
+    rerenderUnits(p, at);
+  });
+  // 水洗順序條：點方塊 → 展開並捲到該單元（用事件代理，方塊重畫後仍有效）
+  document.querySelector(`.flow-strip[data-flow-id="${p.id}"]`).addEventListener("click", (e)=>{
+    const chip = e.target.closest(".flow-chip");
+    if(!chip) return;
+    const i = Number(chip.dataset.fidx);
+    openSet(p).add(i);
+    rerenderUnits(p, i, true);
   });
   wireUnitsRows(p);
 }
 
+// 改任何數字後，同步更新收合摘要、順序條、「自動：xx°C」提示（不重畫整個表單，輸入不會中斷）
+function refreshUnitUI(p){
+  const root = unitsRoot(p);
+  if(!root) return;
+  p.units.forEach((u, i) => {
+    const el = root.querySelector(`[data-usum="${i}"]`);
+    if(el) el.textContent = unitSummary(p, i);
+    const tn = root.querySelector(`[data-utotal="${i}"]`);
+    if(tn) tn.textContent = totalNoteText(p, i);
+  });
+  const fl = document.querySelector(`.flow-strip[data-flow-id="${p.id}"]`);
+  if(fl) fl.innerHTML = flowHTML(p);
+  refreshAutoPlaceholders(p);
+}
+function refreshAutoPlaceholders(p){
+  const root = unitsRoot(p);
+  if(!root) return;
+  root.querySelectorAll('.u-input[data-field="recycledWaterTemp"]').forEach(el=>{
+    el.placeholder = autoTempText(p, Number(el.dataset.uidx));
+  });
+}
+
 function wireUnitsRows(p){
-  const root = document.querySelector(`.units-rows[data-unitsrows-id="${p.id}"]`);
+  const root = unitsRoot(p);
   root.querySelectorAll(".u-input").forEach(el=>{
     const evt = el.tagName === "SELECT" ? "change" : "input";
     el.addEventListener(evt, ()=>{
@@ -331,8 +502,8 @@ function wireUnitsRows(p){
       const field = el.dataset.field;
       const u = p.units[uidx];
       if(field === "sprayTemp"){
-        const si = Number(el.dataset.sprayidx);
-        u.sprayTemps[si] = Number(el.value) || 0;
+        u.sprayTemps[Number(el.dataset.sprayidx)] = Number(el.value) || 0;
+        refreshUnitUI(p);
         return;
       }
       if(field === "type"){
@@ -340,6 +511,9 @@ function wireUnitsRows(p){
         if(u.type === "stackedWash" && (!u.sprayTemps || u.sprayTemps.length === 0)){
           u.sprayCount = u.sprayCount || 6;
           u.sprayTemps = Array(u.sprayCount).fill(u.targetTemp || 80);
+        }
+        if(u.type === "stackedWash" && u.processTime == null){
+          u.processTime = 5;
         }
         if(u.type !== "stackedWash" && u.targetTemp == null){
           u.targetTemp = 80;
@@ -356,22 +530,113 @@ function wireUnitsRows(p){
         rerenderUnits(p);
         return;
       }
-      u[field] = Number(el.value) || 0;
+      // 留空＝自動（回流水溫）／不加熱（最終單元目標溫度）
+      if(field === "recycledWaterTemp" || field === "targetTemp"){
+        u[field] = (el.value === "") ? null : (Number(el.value) || 0);
+      } else {
+        u[field] = Number(el.value) || 0;
+      }
+      refreshUnitUI(p);
     });
   });
-  root.querySelectorAll(".stage-row-del").forEach(btn=>{
+
+  // 點單元標題：展開／收合
+  root.querySelectorAll(".unit-head").forEach(head=>{
+    head.addEventListener("click", (e)=>{
+      if(e.target.closest("button")) return;
+      const i = Number(head.dataset.utoggle);
+      const o = openSet(p);
+      const card = head.closest(".unit-card");
+      if(o.has(i)){ o.delete(i); card.classList.remove("open"); }
+      else { o.add(i); card.classList.add("open"); }
+      const fl = document.querySelector(`.flow-strip[data-flow-id="${p.id}"]`);
+      if(fl) fl.innerHTML = flowHTML(p);
+    });
+  });
+
+  root.querySelectorAll(".icon-btn.del").forEach(btn=>{
     btn.addEventListener("click", ()=>{
       const idx = Number(btn.dataset.deluidx);
+      const o = openSet(p);
+      o.delete(idx);
+      shiftOpen(p, idx + 1, -1);
       p.units.splice(idx, 1);
+      rerenderUnits(p);
+    });
+  });
+
+  // 中間單元上移／下移：移動後自動捲到新位置並閃一下底色
+  root.querySelectorAll(".icon-btn[data-moveidx]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const idx = Number(btn.dataset.moveidx);
+      const to = idx + Number(btn.dataset.dir);
+      if(to < 1 || to > p.units.length - 2) return;
+      const o = openSet(p);
+      const a = o.has(idx), b = o.has(to);
+      o.delete(idx); o.delete(to);
+      if(a) o.add(to);
+      if(b) o.add(idx);
+      o.add(to);
+      const tmp = p.units[idx];
+      p.units[idx] = p.units[to];
+      p.units[to] = tmp;
+      rerenderUnits(p, to, true);
+    });
+  });
+
+  // 複製此單元：在它後面生出一份，並展開、捲到新單元
+  root.querySelectorAll(".mini-btn[data-dupidx]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const idx = Number(btn.dataset.dupidx);
+      const copy = JSON.parse(JSON.stringify(p.units[idx]));
+      shiftOpen(p, idx + 1, 1);
+      p.units.splice(idx + 1, 0, copy);
+      openSet(p).add(idx + 1);
+      rerenderUnits(p, idx + 1, true);
+    });
+  });
+
+  // 全部噴淋同溫：以第 1 個噴淋的溫度為準
+  root.querySelectorAll(".mini-btn[data-sametemp]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const u = p.units[Number(btn.dataset.sametemp)];
+      if(!u.sprayTemps || !u.sprayTemps.length) return;
+      const t = u.sprayTemps[0];
+      u.sprayTemps = u.sprayTemps.map(() => t);
       rerenderUnits(p);
     });
   });
 }
 
-function rerenderUnits(p){
-  const root = document.querySelector(`.units-rows[data-unitsrows-id="${p.id}"]`);
+function rerenderUnits(p, focusIdx, scroll){
+  const root = unitsRoot(p);
   root.innerHTML = renderUnitsRowsHTML(p);
   wireUnitsRows(p);
+  const fl = document.querySelector(`.flow-strip[data-flow-id="${p.id}"]`);
+  if(fl) fl.innerHTML = flowHTML(p);
+  if(focusIdx != null){
+    const card = root.querySelector(`.unit-card[data-ucard="${focusIdx}"]`);
+    if(card){
+      card.classList.add("flash");
+      if(scroll && card.scrollIntoView) card.scrollIntoView({ block:"center", behavior:"smooth" });
+    }
+  }
+}
+
+function copyProcess(id){
+  const src = findProcess(id);
+  if(!src) return;
+  const c = JSON.parse(JSON.stringify(src));
+  processIdCounter++;
+  c.id = processIdCounter;
+  c.name = src.name + T("copySuffix");
+  processes.splice(processes.indexOf(src) + 1, 0, c);
+  uiCollapsed.add(src.id); // 原流程自動收合，畫面只看新的這份
+  renderProcessList();
+  const card = document.querySelector(`.process-card[data-id="${c.id}"]`);
+  const input = document.querySelector(`.process-name-input[data-id="${c.id}"]`);
+  if(card && card.scrollIntoView) card.scrollIntoView({ block:"start", behavior:"smooth" });
+  if(input){ input.focus(); input.select(); }
 }
 
 document.getElementById("addProcessBtn").addEventListener("click", addProcess);
@@ -427,9 +692,35 @@ function setSavedSets(sets){
 function collectAllData(){
   return { processes: processes, settings: getSettings() };
 }
+// 舊存檔（v7 以前）填的是「單元總用水比」，換算成新水：新水 ＝ 總水量 − 可用回流水（與舊版算法一致）
+function migrateToFreshInput(p){
+  if(p.schema === 2) return;
+  let incoming = 0;
+  for(let i = p.units.length - 1; i >= 0; i--){
+    const u = p.units[i];
+    const total = Number(u.waterRatio) || 0;
+    const isLast = i === p.units.length - 1;
+    const recycled = isLast ? 0 : Math.min(incoming, total);
+    u.freshWater = Math.round((total - recycled) * 1000) / 1000;
+    delete u.waterRatio;
+    const ratio = (i === 0) ? 0 : (Number(u.recycleRatio) || 0) / 100;
+    incoming = total * ratio;
+  }
+  p.schema = 2;
+}
+
 function applyAllData(data){
   processes = data.processes || [];
   if(processes.length === 0) processes.push(createProcess());
+  // 載入舊存檔：補齊沒有的欄位、讓流程編號不跟之後新增的流程重複
+  let maxId = 0;
+  processes.forEach((p, i) => {
+    if(!p.id) p.id = i + 1;
+    if(p.id > maxId) maxId = p.id;
+    if(!hasNumber(p.coldWaterTemp)) p.coldWaterTemp = 30;
+    migrateToFreshInput(p);
+  });
+  processIdCounter = maxId;
   applySettingsToForm(data.settings || DEFAULT_SETTINGS);
   renderProcessList();
   document.getElementById("resultsOutput").innerHTML = "";
@@ -536,7 +827,10 @@ async function shareToolUrl(){
 
 
 /* ============================================================
-   計算引擎：逐行對照原本「連續水洗機能耗計算器」的公式搬過來，數字邏輯完全不變
+   計算引擎
+   ------------------------------------------------------------
+   新鮮水以「進水溫度」進入各單元，與後一單元送回來的回流水混合，
+   再在單元內加熱到目標溫度（不再把全部新鮮水先預熱到熱水溫度）。
    ============================================================ */
 function heatingEnergy(waterMass, inletTemp, outletTemp){
   return Math.max(0, (waterMass * 4.186 * (outletTemp - inletTemp)) / 3600);
@@ -554,21 +848,19 @@ function calcTotalPower(units, settings){
   return total;
 }
 
-function calcUnitWaterRequirement(unit, role, totalFabricWeight, incomingRecycledWater, isLast){
-  const waterRatio = unit.waterRatio || 0;
+function calcUnitWaterRequirement(p, idx, role, totalFabricWeight, incomingRecycledWater, isLast, inletTemp){
+  const unit = p.units[idx];
+  const freshRatio = Number(unit.freshWater) || 0;
   const recycleRatio = (role === "first") ? 0 : (unit.recycleRatio || 0) / 100;
-  const targetTemp = (role === "final") ? 25 : (unit.targetTemp != null ? unit.targetTemp : 25);
-  const recycledWaterTemp = (role === "final") ? targetTemp : (unit.recycledWaterTemp != null ? unit.recycledWaterTemp : targetTemp);
+  const targetTemp = hasNumber(unit.targetTemp) ? Number(unit.targetTemp) : inletTemp;
+  const recycledWaterTemp = isLast ? inletTemp : effectiveRecycledTemp(p, idx);
 
-  const totalWater = totalFabricWeight * waterRatio;
-  let recycledWater = 0;
-  let freshWater = totalWater;
-  if(!isLast){
-    recycledWater = Math.min(incomingRecycledWater, totalWater);
-    freshWater = totalWater - recycledWater;
-  }
+  // 新水是使用者填的；總水量 ＝ 新水 ＋ 後一單元送回來的回流水（最後一個單元沒有回流水來源）
+  const freshWater = totalFabricWeight * freshRatio;
+  const recycledWater = isLast ? 0 : incomingRecycledWater;
+  const totalWater = freshWater + recycledWater;
 
-  const type = isLast ? "finalColdDrum" : unit.type;
+  const type = isLast ? "finalUnit" : unit.type;
   const data = {
     unit, role, type, totalWater, recycledWater, freshWater, targetTemp, recycledWaterTemp,
     providedRecycledWater: totalWater * recycleRatio
@@ -579,9 +871,9 @@ function calcUnitWaterRequirement(unit, role, totalFabricWeight, incomingRecycle
   return data;
 }
 
-function calcUnitHeatingEnergy(d, hotWaterTemp, coldWaterTemp){
-  if(d.type === "finalColdDrum") return 0;
-  const mixedTemp = (d.freshWater * hotWaterTemp + d.recycledWater * d.recycledWaterTemp) / d.totalWater;
+function calcUnitHeatingEnergy(d, inletTemp){
+  if(!(d.totalWater > 0)) return 0;
+  const mixedTemp = (d.freshWater * inletTemp + d.recycledWater * d.recycledWaterTemp) / d.totalWater;
   if(d.type === "stackedWash"){
     const n = d.sprayTemps.length || 1;
     const waterPerSpray = d.totalWater / n;
@@ -594,6 +886,7 @@ function calcUnitHeatingEnergy(d, hotWaterTemp, coldWaterTemp){
 
 function calcProcessEnergy(p, settings){
   const totalFabricWeight = (p.fabricWeight / 1000) * p.fabricLength; // kg
+  const inletTemp = inletTempOf(p);
 
   const unitsRev = p.units.slice().reverse();
   let unitsData = [];
@@ -601,23 +894,19 @@ function calcProcessEnergy(p, settings){
   let totalHeatingEnergy = 0;
   let additionalProcessTime = 0;
   let availableRecycledWater = 0;
-  let totalFreshWater = 0;
 
   unitsRev.forEach((unit, i) => {
     const isLast = i === 0;
     const idxInOriginal = p.units.length - 1 - i;
     const role = unitRole(p, idxInOriginal);
-    const d = calcUnitWaterRequirement(unit, role, totalFabricWeight, availableRecycledWater, isLast);
+    const d = calcUnitWaterRequirement(p, idxInOriginal, role, totalFabricWeight, availableRecycledWater, isLast, inletTemp);
     unitsData.unshift(d);
     totalWaterConsumption += d.freshWater;
-    totalFreshWater += d.freshWater;
     availableRecycledWater = d.providedRecycledWater;
   });
 
-  const preheatingThermalEnergy = heatingEnergy(totalFreshWater, p.coldWaterTemp, p.hotWaterTemp);
-
   unitsData.forEach(d => {
-    totalHeatingEnergy += calcUnitHeatingEnergy(d, p.hotWaterTemp, p.coldWaterTemp);
+    totalHeatingEnergy += calcUnitHeatingEnergy(d, inletTemp);
     if(d.type === "stackedWash") additionalProcessTime += (d.unit.processTime || 0);
   });
 
@@ -630,7 +919,7 @@ function calcProcessEnergy(p, settings){
   const washingElectricityConsumption = totalEquipmentPower * (totalWashingTime / 60);
   const totalElectricityConsumption = preheatingElectricityConsumption + washingElectricityConsumption;
 
-  const totalThermalEnergy = (preheatingThermalEnergy + totalHeatingEnergy) * (1 - settings.heatRecoveryEfficiency / 100) / settings.insulationFactor;
+  const totalThermalEnergy = totalHeatingEnergy * (1 - settings.heatRecoveryEfficiency / 100) / settings.insulationFactor;
 
   const boilerEfficiency = settings.boilerEfficiency / 100;
   const steamConsumption = (totalThermalEnergy * 3600) / (settings.steamLatentHeat * boilerEfficiency);
@@ -643,7 +932,7 @@ function calcProcessEnergy(p, settings){
   return {
     name: p.name,
     fabricWeight: totalFabricWeight, fabricSpeed: p.fabricSpeed, fabricLength: p.fabricLength,
-    hotWaterTemp: p.hotWaterTemp, coldWaterTemp: p.coldWaterTemp,
+    inletTemp,
     waterConsumption: totalWaterConsumption,
     totalElectricityConsumption,
     thermalEnergy: totalThermalEnergy,
@@ -678,7 +967,7 @@ function getUnitTypeName(type){
     case "singleDrum": return T("singleDrum");
     case "doubleDrum": return T("doubleDrum");
     case "stackedWash": return T("stackedWash");
-    case "finalColdDrum": return T("finalColdUnitLabel");
+    case "finalUnit": return T("finalColdUnitLabel");
     default: return type;
   }
 }
@@ -727,7 +1016,7 @@ function renderResultsOutput(results){
       <h2>${escapeHtmlE(r.name)}</h2>
       <div class="process-summary">
         <p>${T("fabricSpeedLabel")}: ${r.fabricSpeed} m/min ｜ ${T("fabricWeightLabel")}: ${(r.fabricWeight*1000/r.fabricLength).toFixed(0)} g/m ｜ ${T("fabricLengthLabel")}: ${r.fabricLength} m</p>
-        <p>${T("hotWaterTempLabel")}: ${r.hotWaterTemp}°C ｜ ${T("coldWaterTempLabel")}: ${r.coldWaterTemp}°C</p>
+        <p>${T("coldWaterTempLabel")}: ${r.inletTemp}°C</p>
         ${renderUnitsSummaryTable(r)}
       </div>
       <table class="result-data-table">

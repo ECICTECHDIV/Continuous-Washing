@@ -697,6 +697,9 @@
     align-items:start;
   }
   .result-card{margin-bottom:0;}
+  .res-cond{font-size:12.5px;color:var(--text-2,#6B6862);margin:0 0 12px;line-height:1.6}
+  .res-det{margin-top:14px;border-top:1px solid #E3E1DC;padding-top:10px}
+  .res-det summary{cursor:pointer;font-weight:600;color:var(--brand,#0E7FA6);font-size:14px;padding:6px 0}
   .method-text{
     font-size:.92rem;
     color:var(--ink-soft);
@@ -874,10 +877,7 @@
   <section class="panel" id="panel-process">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0;margin-bottom:0.25rem;">
       <h2 style="margin:0;font-size:1.1rem;" data-i18n="processSettingsTitle">水洗流程設定</h2>
-      <div class="proc-head-actions">
-        <button type="button" class="ai-pill" id="aiImportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-i18n="aiBtn">拍照匯入新流程</span></button>
-        <button type="button" class="clear-link" id="clearProcessBtn" data-i18n="clearBtn">清除</button>
-      </div>
+      <button type="button" class="clear-link" id="clearProcessBtn" data-i18n="clearBtn">清除</button>
     </div>
     <div id="processList"></div>
     <button type="button" class="btn" id="addProcessBtn" data-i18n="addProcessBtn">＋ 新增水洗流程</button>
@@ -887,7 +887,7 @@
     <div class="card">
       <h2 data-i18n="resultsTitle">計算結果</h2>
       <button type="button" class="btn" id="calcBtn" data-i18n="calcBtn">計算 / 更新結果</button>
-      <p class="warn-note" data-i18n="warnNote">⚠ 以下為估算值，供比較不同流程使用，尚未用實機蒸汽量或水量校正；回流水路與噴淋加熱為簡化假設，實際用量請以現場量測為準。</p>
+      <p class="warn-note" data-i18n="warnNote">⚠ 以下為估算值，僅供比較不同流程。尚未用實機蒸汽量或水量校正；回流水路與噴淋加熱為簡化假設；設備功率為假設值，可在「自定義」調整，實際用量請以現場量測為準。</p>
     </div>
     <div id="resultsOutput"></div>
   </section>
@@ -903,7 +903,7 @@
 
 <footer class="app-footer no-print">
   <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener">everlight-ccbu.com</a>
-  <div class="app-version">v2026.12.30-2</div>
+  <div class="app-version">v2026.12.30-10</div>
 </footer>
 
 <!-- 註冊 Service Worker：離線可用 -->

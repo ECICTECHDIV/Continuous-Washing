@@ -152,17 +152,17 @@ function defaultFirstUnit(){
   return { type:"doubleDrum", freshWater:0, recycledWaterTemp:null, targetTemp:null };
 }
 function defaultMiddleUnit(){
-  return { type:"doubleDrum", freshWater:5, recycleRatio:30, recycledWaterTemp:null, targetTemp:null };
+  return { type:"doubleDrum", freshWater:5, recycleRatio:0, recycledWaterTemp:null, targetTemp:null };
 }
 // 噴淋停留箱：temps 為各噴淋設定溫度（由布進入端到出口端）
 function defaultStackedUnit(temps, minutes, fresh){
   return {
-    type:"stackedWash", freshWater:fresh, recycleRatio:30, recycledWaterTemp:null,
+    type:"stackedWash", freshWater:fresh, recycleRatio:0, recycledWaterTemp:null,
     sprayCount:temps.length, processTime:minutes, sprayTemps:temps.slice()
   };
 }
 function defaultFinalUnit(){
-  return { freshWater:2, recycleRatio:70, targetTemp:null };
+  return { freshWater:2, recycleRatio:0, targetTemp:null };
 }
 
 function createProcess(){
@@ -380,13 +380,15 @@ function renderUnitRowHTML(p, idx, u, role){
     </div>
     <div class="unit-body">`;
 
-  if(!isFinal){
+  {
+    // 末端單元只能是鼓（單鼓／雙鼓，沒設定＝單鼓）；其他單元可選三種
+    const curType = isFinal ? (u.type === "doubleDrum" ? "doubleDrum" : "singleDrum") : u.type;
     html += `<div class="field" style="margin:10px 0 0;">
       <label>${T("unitTypeLabel")}</label>
       <select class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="type">
-        <option value="singleDrum" ${u.type==="singleDrum"?"selected":""}>${T("singleDrum")}</option>
-        <option value="doubleDrum" ${u.type==="doubleDrum"?"selected":""}>${T("doubleDrum")}</option>
-        <option value="stackedWash" ${u.type==="stackedWash"?"selected":""}>${T("stackedWash")}</option>
+        <option value="singleDrum" ${curType==="singleDrum"?"selected":""}>${T("singleDrum")}</option>
+        <option value="doubleDrum" ${curType==="doubleDrum"?"selected":""}>${T("doubleDrum")}</option>
+        ${isFinal ? "" : `<option value="stackedWash" ${curType==="stackedWash"?"selected":""}>${T("stackedWash")}</option>`}
       </select>
     </div>`;
   }
@@ -512,6 +514,7 @@ function wireUnitsRows(p){
       }
       if(field === "type"){
         u.type = el.value;
+        if(uidx === p.units.length - 1){ rerenderUnits(p); return; } // 末端單元只換單鼓／雙鼓，不動溫度
         if(u.type === "stackedWash" && (!u.sprayTemps || u.sprayTemps.length === 0)){
           u.sprayCount = u.sprayCount || 6;
           u.sprayTemps = Array(u.sprayCount).fill(u.targetTemp || 80);
@@ -844,7 +847,7 @@ function calcTotalPower(units, settings){
   let total = settings.baseLoadPower;
   units.forEach((u, idx) => {
     const isFinal = idx === units.length - 1;
-    const type = isFinal ? "singleDrum" : u.type;
+    const type = isFinal ? (u.type === "doubleDrum" ? "doubleDrum" : "singleDrum") : u.type;
     if(type === "doubleDrum") total += settings.doubleDrumPower;
     else if(type === "stackedWash") total += settings.stackedWashPower;
     else total += settings.singleDrumPower;
@@ -995,6 +998,19 @@ function renderUnitsSummaryTable(r){
   </table>`;
 }
 
+// 第二個單元起，回流比全部是 0（或沒填）＝使用者還沒設定回流，結果的加熱量可能偏高
+function noRecycleSet(p){
+  if(!p || !p.units) return false;
+  return !p.units.some((u, i) => i > 0 && (Number(u.recycleRatio) || 0) > 0);
+}
+// 結果卡片上方的提醒：列出「沒有計入」的項目（回流、熱回收），讓人知道加熱量是偏高的估算
+function notCountedNote(p){
+  const items = [];
+  if(noRecycleSet(p)) items.push(T("ncRecycle"));
+  if((Number(getSettings().heatRecoveryEfficiency) || 0) <= 0) items.push(T("ncHeatRec"));
+  if(!items.length) return "";
+  return `<p class="warn-note" style="margin:0 0 12px;">${T("ncNote").replace("{items}", items.join(state.lang === "en" ? ", " : "、"))}</p>`;
+}
 function renderResultsOutput(results){
   const container = document.getElementById("resultsOutput");
   if(results.length === 0){
@@ -1018,11 +1034,8 @@ function renderResultsOutput(results){
   container.innerHTML = compareHtml + `<div class="results-grid">${results.map((r,i)=>`
     <div class="card result-card" style="border-top:4px solid ${CHART_COLORS[i % CHART_COLORS.length]};">
       <h2>${escapeHtmlE(r.name)}</h2>
-      <div class="process-summary">
-        <p>${T("fabricSpeedLabel")}: ${r.fabricSpeed} m/min ｜ ${T("fabricWeightLabel")}: ${(r.fabricWeight*1000/r.fabricLength).toFixed(0)} g/m ｜ ${T("fabricLengthLabel")}: ${r.fabricLength} m</p>
-        <p>${T("coldWaterTempLabel")}: ${r.inletTemp}°C</p>
-        ${renderUnitsSummaryTable(r)}
-      </div>
+      <p class="res-cond">${T("fabricSpeedLabel")} ${r.fabricSpeed} m/min ｜ ${T("fabricWeightLabel")} ${(r.fabricWeight*1000/r.fabricLength).toFixed(0)} g/m ｜ ${T("fabricLengthLabel")} ${r.fabricLength} m ｜ ${T("coldWaterTempLabel")} ${r.inletTemp}°C</p>
+      ${notCountedNote(processes[i])}
       <table class="result-data-table">
         <thead>
           <tr><th></th><th>${T("totalConsumptionCol")}</th><th>${T("perKgCol")}</th></tr>
@@ -1039,6 +1052,7 @@ function renderResultsOutput(results){
           <tr><td>${T("timeResultLabel")}</td><td colspan="2"><span class="rdv">${numFmt(r.totalProcessTime,1)}</span><span class="rdu"> ${state.lang==="en"?"min":"分鐘"}</span></td></tr>
         </tbody>
       </table>
+      <details class="res-det"><summary>${T("unitDetailsTitle")}（${(processes[i].units || []).length}）</summary><div class="process-summary">${renderUnitsSummaryTable(r)}</div></details>
     </div>
   `).join("")}</div>`;
 
@@ -1224,7 +1238,7 @@ function aiParse(text){
       return;
     }
     if(["singleDrum","doubleDrum","stackedWash","final"].indexOf(ty) < 0) return;
-    const it = { kind:"unit", type:ty, include:true, ask:flagU(i), askWater:flagF(i, "freshWater"), askTemp:flagF(i, "targetTemp") || flagF(i, "sprayTemps"), missing:false };
+    const it = { kind:"unit", type:ty, drums:(aiNum(u.drums) === 2 ? 2 : 1), include:true, ask:flagU(i), askWater:flagF(i, "freshWater"), askTemp:flagF(i, "targetTemp") || flagF(i, "sprayTemps"), missing:false };
     const fw = aiNum(u.freshWater);
     if(fw === null){ it.freshWater = 0; it.missing = true; it.ask = true; it.askWater = true; } else it.freshWater = Math.max(0, fw);
     if(ty === "stackedWash"){
@@ -1263,18 +1277,24 @@ function aiBuildProcess(parsed){
   } else {
     finalSrc = last; list = list.slice(0, -1);
   }
+  if(!list.length){ // 只有一個末端鼓時，補一個第一單元（流程至少要有第一單元與末端單元）
+    list.push({ type:"doubleDrum", freshWater:0, targetTemp:null });
+    warns.push(aiStr("aiWarnFirst"));
+  }
   const units = list.map((u, i) => {
     const ty = (u.type === "final") ? "singleDrum" : u.type;
     if(ty === "stackedWash"){
       const x = defaultStackedUnit(u.sprayTemps.slice(), u.processTime, u.freshWater);
+      x.recycleRatio = 0; // 回流比畫面上讀不到，匯入一律 0，使用者自行填
       if(i === 0) delete x.recycleRatio;
       return x;
     }
-    const x = { type:ty, freshWater:u.freshWater, recycleRatio:30, recycledWaterTemp:null, targetTemp:hasNumber(u.targetTemp) ? Number(u.targetTemp) : null };
+    const x = { type:ty, freshWater:u.freshWater, recycleRatio:0, recycledWaterTemp:null, targetTemp:hasNumber(u.targetTemp) ? Number(u.targetTemp) : null };
     if(i === 0) delete x.recycleRatio;
     return x;
   });
-  units.push({ freshWater:finalSrc.freshWater || 0, recycleRatio:70, targetTemp:hasNumber(finalSrc.targetTemp) ? Number(finalSrc.targetTemp) : null });
+  const finalType = (finalSrc.type === "doubleDrum" || (finalSrc.type === "final" && finalSrc.drums === 2)) ? "doubleDrum" : "singleDrum";
+  units.push({ type:finalType, freshWater:finalSrc.freshWater || 0, recycleRatio:0, targetTemp:hasNumber(finalSrc.targetTemp) ? Number(finalSrc.targetTemp) : null });
   processIdCounter++;
   const p = {
     id: processIdCounter,
@@ -1288,7 +1308,7 @@ function aiBuildProcess(parsed){
 
 function aiUnitTitle(it, n){
   if(it.kind === "padding") return aiStr("aiPadding");
-  if(it.type === "final") return T("finalColdUnitLabel");
+  if(it.type === "final") return T("finalColdUnitLabel") + (it.drums === 2 ? " · " + getUnitTypeName("doubleDrum") : "");
   return getUnitTypeName(it.type);
 }
 
@@ -1301,7 +1321,7 @@ function aiRenderPreview(){
   const P = aiParsed;
   const esc = escapeHtmlE;
   let h = `<div class="ai-sec">${aiStr("aiSecProc")}</div>
-    <div class="ai-row"><span class="k">${aiStr("aiName")}</span><span class="v">${P.name ? esc(P.name) : "—"}</span>${P.name ? `<span class="ai-ok">✓</span>` : `<span class="ai-no">${aiStr("aiNone")}</span>`}</div>
+    ${aiTargetId === null ? `<div class="ai-row"><span class="k">${aiStr("aiName")}</span><span class="v">${P.name ? esc(P.name) : "—"}</span>${P.name ? `<span class="ai-ok">✓</span>` : `<span class="ai-no">${aiStr("aiNone")}</span>`}</div>` : ""}
     <div class="ai-row"><span class="k">${aiStr("aiSpeed")}</span><span class="v">${P.speed !== null ? P.speed + " m/min" : "—"}</span>${P.speed !== null ? `<span class="ai-ok">✓</span>` : `<span class="ai-no">${aiStr("aiNone")}</span>`}</div>
     <div class="ai-sec">${aiStr("aiSecUnits")}</div>`;
   let n = 0;
@@ -1324,6 +1344,7 @@ function aiRenderPreview(){
     }
     h += `<div class="ai-unit${it.include ? "" : " off"}"><div class="ai-unit-h"><span class="ai-unit-n">${it.include ? n : "–"}</span>${aiUnitTitle(it)}　${mark}${tg}</div><div class="ai-unit-d">${d}</div></div>`;
   });
+  h += `<div class="ai-warn">${aiStr("aiRecycleNote")}</div>`;
   if(P.notes) h += `<div class="ai-warn">${aiStr("aiWarnNote")}${esc(P.notes)}</div>`;
   const built = aiBuildProcess(P);
   if(built && built.warns.length) h += `<div class="ai-warn">${built.warns.map(esc).join("<br>")}</div>`;
@@ -1423,7 +1444,6 @@ function aiDoImport(){
   if(card && card.scrollIntoView) card.scrollIntoView({ block:"start", behavior:"smooth" });
 }
 
-document.getElementById("aiImportBtn").addEventListener("click", aiOpen);
 document.getElementById("aiCancel").addEventListener("click", aiClose);
 document.getElementById("aiDim").addEventListener("click", aiClose);
 document.getElementById("aiCopyBtn").addEventListener("click", aiCopyPrompt);

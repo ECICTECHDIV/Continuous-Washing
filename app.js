@@ -149,20 +149,20 @@ let processes = [];
 let processIdCounter = 0;
 
 function defaultFirstUnit(){
-  return { type:"doubleDrum", freshWater:0, recycledWaterTemp:null, targetTemp:null };
+  return { type:"doubleDrum", totalWater:0, recycledWaterTemp:null, targetTemp:null };
 }
 function defaultMiddleUnit(){
-  return { type:"doubleDrum", freshWater:5, recycleRatio:0, recycledWaterTemp:null, targetTemp:null };
+  return { type:"doubleDrum", totalWater:5, recycleRatio:0, recycledWaterTemp:null, targetTemp:null };
 }
 // 噴淋停留箱：temps 為各噴淋設定溫度（由布進入端到出口端）
-function defaultStackedUnit(temps, minutes, fresh){
+function defaultStackedUnit(temps, minutes, water){
   return {
-    type:"stackedWash", freshWater:fresh, recycleRatio:0, recycledWaterTemp:null,
+    type:"stackedWash", totalWater:water, recycleRatio:0, recycledWaterTemp:null,
     sprayCount:temps.length, processTime:minutes, sprayTemps:temps.slice()
   };
 }
 function defaultFinalUnit(){
-  return { freshWater:2, recycleRatio:0, targetTemp:null };
+  return { totalWater:2, recycleRatio:0, targetTemp:null };
 }
 
 function createProcess(){
@@ -172,8 +172,8 @@ function createProcess(){
     name: T("processNameDefault") + " " + (processes.length + 1),
     fabricSpeed: 40, fabricWeight: 500, fabricLength: 1000,
     coldWaterTemp: 30,
-    schema: 2, // 2 = 以「新水 L/kg」輸入（舊存檔是單元總水量）
-    // 預設範例＝連續水洗機「cpb washing」實機畫面：雙鼓、雙鼓、3 個噴淋停留箱（3/7/7 分）、末端鼓；新水合計 22 L/kg
+    schema: 3, // 3 = 輸入「單元用水量（總）」，新水 ＝ 用水量 − 回流水（1 = 舊版總水量、2 = 新水輸入，載入時自動換算）
+    // 預設範例＝連續水洗機「cpb washing」實機畫面：雙鼓、雙鼓、3 個噴淋停留箱（3/7/7 分）、末端鼓；用水量合計 22 L/kg
     units: [ defaultFirstUnit(), defaultMiddleUnit(),
       defaultStackedUnit([50,50,50,50], 3, 5),
       defaultStackedUnit([95,90,80,70,70,60], 7, 5),
@@ -317,30 +317,37 @@ function flowHTML(p){
   }).join("");
 }
 
-// 每個單元的總水量（L/kg）＝ 新水 ＋ 後一單元送回來的回流水；由最後一個單元往前算
-function unitTotalsPerKg(p){
+// 每個單元的水量（L/kg）：用水量（總）是使用者設定的；回流水 ＝ 後一單元用水量 × 後一單元的回流比（最多到本單元用水量）；新水 ＝ 用水量 − 回流水
+function unitWaterSplit(p){
   const n = p.units.length;
-  const totals = new Array(n).fill(0);
-  let incoming = 0;
-  for(let i = n - 1; i >= 0; i--){
-    const u = p.units[i];
-    totals[i] = (Number(u.freshWater) || 0) + incoming;
-    const ratio = (i === 0) ? 0 : (Number(u.recycleRatio) || 0) / 100;
-    incoming = totals[i] * ratio;
+  const total = [], recycled = [], fresh = [];
+  for(let i = 0; i < n; i++){
+    const t = Math.max(0, Number(p.units[i].totalWater) || 0);
+    let rec = 0;
+    if(i < n - 1){
+      const nu = p.units[i + 1];
+      const nt = Math.max(0, Number(nu.totalWater) || 0);
+      rec = Math.min(t, nt * (Number(nu.recycleRatio) || 0) / 100);
+    }
+    total.push(t); recycled.push(rec); fresh.push(t - rec);
   }
-  return totals;
+  return { total, recycled, fresh };
 }
+function unitTotalsPerKg(p){ return unitWaterSplit(p).total; }
 function totalNoteText(p, idx){
-  const t = Math.round(unitTotalsPerKg(p)[idx] * 100) / 100;
-  return T("totalNote").replace("{t}", t);
+  const s = unitWaterSplit(p);
+  const r2 = x => Math.round(x * 100) / 100;
+  return T("totalNote").replace("{f}", r2(s.fresh[idx])).replace("{r}", r2(s.recycled[idx]));
 }
 
 // 收合時顯示的一行摘要
 function unitSummary(p, idx){
   const u = p.units[idx];
   const isFinal = idx === p.units.length - 1;
-  const tot = Math.round(unitTotalsPerKg(p)[idx] * 100) / 100;
-  const w = `${T("freshShort")} ${Number(u.freshWater) || 0}／${T("totalShort")} ${tot} L/kg`;
+  const sp = unitWaterSplit(p);
+  const tot = Math.round(sp.total[idx] * 100) / 100;
+  const fr = Math.round(sp.fresh[idx] * 100) / 100;
+  const w = `${T("totalShort")} ${tot}／${T("freshShort")} ${fr} L/kg`;
   const minTxt = state.lang === "en" ? " min" : " 分";
   if(!isFinal && u.type === "stackedWash"){
     const n = (u.sprayTemps || []).length;
@@ -394,7 +401,7 @@ function renderUnitRowHTML(p, idx, u, role){
   }
 
   html += `<div class="sec-title">${T("sectionWater")}</div><div class="unit-grid">
-    <div><label>${T("waterRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="freshWater" value="${u.freshWater}" step="0.1" min="0"></div>`;
+    <div><label>${T("waterRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="totalWater" value="${u.totalWater}" step="0.1" min="0"></div>`;
   if(!isFirst){
     html += `<div><label>${T("recycleRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycleRatio" value="${u.recycleRatio}" min="0" max="80"></div>`;
   }
@@ -699,21 +706,29 @@ function setSavedSets(sets){
 function collectAllData(){
   return { processes: processes, settings: getSettings() };
 }
-// 舊存檔（v7 以前）填的是「單元總用水比」，換算成新水：新水 ＝ 總水量 − 可用回流水（與舊版算法一致）
+// 舊存檔換算成目前的「用水量（總）」輸入（schema 3）：
+//  schema 1（v7 以前）：waterRatio 本來就是單元總水量；
+//  schema 2（v8–v24）：freshWater 是新水，總水量 ＝ 新水 ＋ 後一單元送回的回流水（由後往前算）。
+// 換算後各單元的總水量與新水都和舊版一致，結果不變。
 function migrateToFreshInput(p){
-  if(p.schema === 2) return;
-  let incoming = 0;
-  for(let i = p.units.length - 1; i >= 0; i--){
-    const u = p.units[i];
-    const total = Number(u.waterRatio) || 0;
-    const isLast = i === p.units.length - 1;
-    const recycled = isLast ? 0 : Math.min(incoming, total);
-    u.freshWater = Math.round((total - recycled) * 1000) / 1000;
-    delete u.waterRatio;
-    const ratio = (i === 0) ? 0 : (Number(u.recycleRatio) || 0) / 100;
-    incoming = total * ratio;
+  if(p.schema === 3) return;
+  if(p.schema === 2){
+    let incoming = 0;
+    for(let i = p.units.length - 1; i >= 0; i--){
+      const u = p.units[i];
+      const total = (Number(u.freshWater) || 0) + incoming;
+      u.totalWater = Math.round(total * 1000) / 1000;
+      delete u.freshWater;
+      const ratio = (i === 0) ? 0 : (Number(u.recycleRatio) || 0) / 100;
+      incoming = total * ratio;
+    }
+  } else {
+    p.units.forEach(u => {
+      u.totalWater = Number(u.waterRatio) || 0;
+      delete u.waterRatio;
+    });
   }
-  p.schema = 2;
+  p.schema = 3;
 }
 
 function applyAllData(data){
@@ -857,15 +872,15 @@ function calcTotalPower(units, settings){
 
 function calcUnitWaterRequirement(p, idx, role, totalFabricWeight, incomingRecycledWater, isLast, inletTemp){
   const unit = p.units[idx];
-  const freshRatio = Number(unit.freshWater) || 0;
+  const totalRatio = Math.max(0, Number(unit.totalWater) || 0);
   const recycleRatio = (role === "first") ? 0 : (unit.recycleRatio || 0) / 100;
   const targetTemp = hasNumber(unit.targetTemp) ? Number(unit.targetTemp) : inletTemp;
   const recycledWaterTemp = isLast ? inletTemp : effectiveRecycledTemp(p, idx);
 
-  // 新水是使用者填的；總水量 ＝ 新水 ＋ 後一單元送回來的回流水（最後一個單元沒有回流水來源）
-  const freshWater = totalFabricWeight * freshRatio;
-  const recycledWater = isLast ? 0 : incomingRecycledWater;
-  const totalWater = freshWater + recycledWater;
+  // 總水量是使用者設定的；其中回流水 ＝ 後一單元送回來的水（最多到本單元總水量），其餘補新水（最後一個單元沒有回流水來源）
+  const totalWater = totalFabricWeight * totalRatio;
+  const recycledWater = isLast ? 0 : Math.min(totalWater, incomingRecycledWater);
+  const freshWater = totalWater - recycledWater;
 
   const type = isLast ? "finalUnit" : unit.type;
   const data = {
@@ -1318,18 +1333,18 @@ function aiBuildProcess(parsed){
       if(i === 0) delete x.recycleRatio;
       return x;
     }
-    const x = { type:ty, freshWater:u.freshWater, recycleRatio:0, recycledWaterTemp:null, targetTemp:hasNumber(u.targetTemp) ? Number(u.targetTemp) : null };
+    const x = { type:ty, totalWater:u.freshWater, recycleRatio:0, recycledWaterTemp:null, targetTemp:hasNumber(u.targetTemp) ? Number(u.targetTemp) : null };
     if(i === 0) delete x.recycleRatio;
     return x;
   });
   const finalType = (finalSrc.type === "doubleDrum" || (finalSrc.type === "final" && finalSrc.drums === 2)) ? "doubleDrum" : "singleDrum";
-  units.push({ type:finalType, freshWater:finalSrc.freshWater || 0, recycleRatio:0, targetTemp:hasNumber(finalSrc.targetTemp) ? Number(finalSrc.targetTemp) : null });
+  units.push({ type:finalType, totalWater:finalSrc.freshWater || 0, recycleRatio:0, targetTemp:hasNumber(finalSrc.targetTemp) ? Number(finalSrc.targetTemp) : null });
   processIdCounter++;
   const p = {
     id: processIdCounter,
     name: parsed.name || (T("processNameDefault") + " " + (processes.length + 1)),
     fabricSpeed: parsed.speed !== null ? parsed.speed : 40, fabricWeight: 500, fabricLength: 1000,
-    coldWaterTemp: 30, schema: 2, units: units
+    coldWaterTemp: 30, schema: 3, units: units
   };
   // 第一單元沒有回流比欄位；補上不影響計算，但保持與預設範例一致
   return { process:p, warns:warns };

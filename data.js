@@ -79,8 +79,8 @@ const TRANSLATIONS = {
     sameTempBtn: "全部同溫",
     sameTempHint: "全部噴淋設為與噴淋 1 相同溫度",
     sprayShort: "噴淋{i}",
-    waterRatioLabel: "新水量 (L/kg)",
-    totalNote: "單元總水量（新水＋回流水）：{t} L/kg",
+    waterRatioLabel: "用水量（總，L/kg）",
+    totalNote: "其中：新水 {f} ＋ 回流水 {r} L/kg",
     freshShort: "新水",
     totalShort: "總",
     recycleRatioLabel: "送回前一單元的水量比例 (%)",
@@ -128,7 +128,7 @@ const TRANSLATIONS = {
     aiInclude: "帶入",
     aiPadding: "投藥壓吸區",
     aiSkipped: "已略過",
-    aiWater: "新水",
+    aiWater: "用水",
     aiTarget: "目標",
     aiNoHeat: "不加熱",
     aiSpray: "噴淋",
@@ -140,8 +140,8 @@ const TRANSLATIONS = {
     aiErrNoCode: "找不到代碼。請確認貼上的是 AI 回覆的 CWH1{...} 整段。",
     aiErrParse: "代碼格式讀不懂，可能被截斷或有多餘符號。請請 AI 重新輸出一次。",
     aiErrNoUnit: "代碼裡沒有任何單元。",
-    aiWarnFinal: "最後一個單元不是鼓，已補一個末端鼓（新水 0）。",
-    aiWarnFirst: "只讀到末端鼓，已補一個第一單元（雙鼓，新水 0）。",
+    aiWarnFinal: "最後一個單元不是鼓，已補一個末端鼓（用水 0）。",
+    aiWarnFirst: "只讀到末端鼓，已補一個第一單元（雙鼓，用水 0）。",
     aiRecycleNote: "回流比畫面上讀不到，匯入後一律是 0%（沒有回流），請在各單元自行填入。",
     aiWarnNote: "AI 備註：",
     aiPromptText: `你是針織連續水洗機操作畫面或流程表的讀圖助手。請讀我附上的照片，只輸出一行代碼，不要任何說明、不要 markdown 程式碼框。
@@ -153,7 +153,7 @@ JSON 欄位：
 - speed：車速 m/min，數字。機台停止顯示 0 或讀不到，填 null。
 - units：由布進入端到出口端依序列出每個單元。每個單元：
   - type："singleDrum"（單鼓）、"doubleDrum"（雙鼓，兩個圓鼓連在一起）、"stackedWash"（噴淋停留箱，長條箱體、下方有多個噴淋泵）、"final"（出口端最後的鼓，只放一個，一定是最後一項；另加 drums 欄位：該處是單鼓填 1，雙鼓即兩個圓鼓連在一起填 2）、"padding"（投藥壓吸區，鼓旁邊標有 % 的墊車）。
-  - freshWater：該單元的新水量 L/kg（讀進水口旁的數字，沒有進水填 0）。padding 不需要。
+  - freshWater：該單元的用水量 L/kg（讀進水口旁的數字，沒有進水填 0）。padding 不需要。
   - targetTemp：鼓與 final 才有。取該位置的設定溫度；畫面同時有設定值與實測值時取設定值。設定值為 0 或讀不到，填 null（代表不加熱）。
   - processTime：噴淋停留箱才有，停留分鐘。
   - sprayTemps：噴淋停留箱才有，由布進入端到出口端，每個噴淋的設定溫度（不要用實測值）。
@@ -187,7 +187,7 @@ JSON 欄位：
     tempCol: "溫度",
     waterRatioCol: "用水比",
     recycleRatioCol: "回流比",
-    freshWaterCol: "新水用量",
+    freshWaterCol: "新水量",
     noProcessesMsg: "還沒有流程資料，請先到「水洗流程」新增流程。",
     methodsTitle: "計算方式說明",
     m_preheatTitle: "熱機階段",
@@ -197,9 +197,9 @@ JSON 欄位：
     ],
     m_chainTitle: "水洗流程階段（從最後一個單元開始，逐步向前計算）",
     m_chainLines: [
-      "1. 新鮮進水量 = 填入的新水量 (L/kg) × 布重 × 布匹長度（照機台畫面，各進水點分別填；沒有進水點填 0）",
-      "2. 回流水量 = 後一單元送回來的水量（後一單元總水量 × 送回前一單元的水量比例 (%)）；最後一個單元沒有回流水來源",
-      "3. 單元總水量 = 新鮮進水量 + 回流水量（由最後一個單元往前逐一計算）",
+      "1. 單元總水量 = 填入的用水量 (L/kg) × 布重 × 布匹長度（照機台畫面各進水點的水量相加；沒有進水點填 0）",
+      "2. 回流水量 = 後一單元送回來的水量（後一單元總水量 × 後一單元的回流比 (%)），最多到本單元總水量；最後一個單元沒有回流水來源",
+      "3. 新鮮進水量 = 單元總水量 − 回流水量（回流水與新水合起來就是設定的總水量）；全機用水量 = 各單元新鮮進水量加總",
       "4. 新鮮水以「進水溫度」進入（全機統一；預設為冷水，廠內有熱水系統時可調高）",
       "5. 回流水溫預設取後一單元的出水溫度：單鼓／雙鼓為目標溫度，噴淋停留箱為各噴淋溫度平均；也可手動覆蓋",
       "6. 混合水溫 = (新鮮進水量 × 進水溫度 + 回流水量 × 回流水溫) ÷ 總水量",
@@ -229,7 +229,7 @@ JSON 欄位：
       "3. 不計入布料與帶出液的升溫、散熱與蒸發損失（僅以保溫係數概略反映）",
       "4. 噴淋停留箱內採平行算法（水平均分給各噴淋）；實機若為逐格串聯逆流，加熱量會比此估算高",
       "5. 熱回收為全機統一的百分比，預設 0；有熱交換器實測數據時再調整",
-      "6. 單元名稱、預設數字與輸入方式（各進水點填新水 L/kg）參考連續水洗機的操作畫面；實際機型的水路、停留時間範圍與單元構造可能不同",
+      "6. 單元名稱、預設數字與輸入方式（各進水點水量相加後填為單元用水量 L/kg）參考連續水洗機的操作畫面；實際機型的水路、停留時間範圍與單元構造可能不同",
       "7. 單元之間的水路（回流方向與比例）是依逆流洗滌原理的簡化假設，未經實機水路確認；回流比預設 0%（沒有回流），要自行填入；機台畫面的設定溫度與實際溫度可能有差，工具假設設定溫度可達成",
       "8. 鼓式單元不另計停留時間（布以車速通過）；噴淋停留箱依填入的停留時間計算，實機範例約 3–10 分鐘",
       "9. 加藥與浸潤、壓吸化學品不計入",
@@ -313,8 +313,8 @@ JSON 欄位：
     sameTempBtn: "Same temp",
     sameTempHint: "Set all sprays to the Spray 1 temperature",
     sprayShort: "Spray {i}",
-    waterRatioLabel: "Fresh Water (L/kg):",
-    totalNote: "Unit total water (fresh + recycled): {t} L/kg",
+    waterRatioLabel: "Water use (total, L/kg):",
+    totalNote: "Of which: fresh {f} + recycled {r} L/kg",
     freshShort: "Fresh",
     totalShort: "Total",
     recycleRatioLabel: "Share Sent Back to Previous Unit (%):",
@@ -362,7 +362,7 @@ JSON 欄位：
     aiInclude: "Import",
     aiPadding: "Dosing / squeeze zone",
     aiSkipped: "Skipped",
-    aiWater: "Fresh",
+    aiWater: "Water",
     aiTarget: "Target",
     aiNoHeat: "No heating",
     aiSpray: "Sprays",
@@ -374,8 +374,8 @@ JSON 欄位：
     aiErrNoCode: "No code found. Make sure you pasted the whole CWH1{...} reply from the AI.",
     aiErrParse: "Could not read the code; it may be cut off or have stray characters. Ask the AI to output it again.",
     aiErrNoUnit: "The code contains no units.",
-    aiWarnFinal: "The last unit is not a drum, so a final drum (fresh water 0) was added.",
-    aiWarnFirst: "Only the final drum was read, so a first unit (double drum, fresh water 0) was added.",
+    aiWarnFinal: "The last unit is not a drum, so a final drum (water 0) was added.",
+    aiWarnFirst: "Only the final drum was read, so a first unit (double drum, water 0) was added.",
     aiRecycleNote: "Recycle ratios are not on the screen, so all are imported as 0% (no recycling). Enter them yourself in each unit.",
     aiWarnNote: "AI note: ",
     aiPromptText: `You read operation screens or process sheets of knit continuous washing ranges. Read the photo I attach and output exactly one line of code, with no explanation and no markdown code fence.
@@ -387,7 +387,7 @@ JSON fields:
 - speed: line speed in m/min, as a number. null if it shows 0 (machine stopped) or is unreadable.
 - units: every unit in order from fabric entry to exit. Each unit:
   - type: "singleDrum", "doubleDrum" (two drums joined), "stackedWash" (spray dwelling box: long box with several spray pumps underneath), "final" (the last drum at the exit; only one, always the last item; add a drums field: 1 for a single drum, 2 for a double drum, i.e. two drums joined), "padding" (chemical dosing and squeeze pad, a pad unit with a % shown next to it).
-  - freshWater: fresh water of that unit in L/kg (the number beside its inlet; 0 if no inlet). Not needed for padding.
+  - freshWater: water use of that unit in L/kg (the number beside its inlet; 0 if no inlet). Not needed for padding.
   - targetTemp: drums and final only. Use the set temperature at that position; if both set and measured values are shown, use the set value. If the set value is 0 or unreadable, null (means no heating).
   - processTime: spray dwelling box only, dwell time in minutes.
   - sprayTemps: spray dwelling box only, from fabric entry to exit, the set temperature of each spray (not the measured value).
@@ -421,7 +421,7 @@ Rules:
     tempCol: "Temp",
     waterRatioCol: "Water Ratio",
     recycleRatioCol: "Recycle Ratio",
-    freshWaterCol: "Fresh Water",
+    freshWaterCol: "Fresh",
     noProcessesMsg: "No valid results. Check input data.",
     methodsTitle: "Calculation Methods",
     m_preheatTitle: "Preheating Stage",
@@ -431,9 +431,9 @@ Rules:
     ],
     m_chainTitle: "Washing Process Stage (calculated backward from the last unit)",
     m_chainLines: [
-      "1. Fresh Water = entered Fresh Water (L/kg) × Fabric Weight × Fabric Length (enter each inlet point as on the machine screen; 0 if the unit has no inlet)",
-      "2. Recycled Water = Water sent back by the next unit (Total Water of next unit × Share Sent Back (%)); the last unit has no source of recycled water",
-      "3. Unit Total Water = Fresh Water + Recycled Water (calculated backward from the last unit)",
+      "1. Unit Total Water = entered Water use (L/kg) × Fabric Weight × Fabric Length (add up the inlet points on the machine screen; 0 if the unit has no inlet)",
+      "2. Recycled Water = Water sent back by the next unit (Total Water of next unit × its Recycle Ratio (%)), at most the unit's own Total Water; the last unit has no source of recycled water",
+      "3. Fresh Water = Unit Total Water − Recycled Water (recycled + fresh add up to the set total); Line Water Use = sum of the units' Fresh Water",
       "4. Fresh water enters at the Inlet Water Temp (one value for the whole line; default = cold water, raise it if the plant supplies hot water)",
       "5. Recycled Water Temp defaults to the outlet temperature of the next unit: target temp for drum units, average spray temp for a spray dwelling box; it can be overridden manually",
       "6. Mixed Water Temp = (Fresh Water × Inlet Temp + Recycled Water × Recycled Temp) ÷ Total Water",
@@ -463,7 +463,7 @@ Rules:
       "3. Heating of fabric and carried-over liquor, heat loss and evaporation are not counted (only roughly reflected by the insulation factor)",
       "4. Inside a spray dwelling box the tool uses a parallel method (water split evenly over sprays); if the real machine passes water through the sprays in series, the heating demand will be higher",
       "5. Heat recovery is one percentage for the whole line, default 0; adjust it once heat-exchanger data are available",
-      "6. Unit names, default numbers and the input method (fresh water in L/kg per inlet point) follow the operating screen of a continuous washing range; actual machines may differ in water paths, dwell-time range and unit construction",
+      "6. Unit names, default numbers and the input method (water use in L/kg, added up from the inlet points) follow the operating screen of a continuous washing range; actual machines may differ in water paths, dwell-time range and unit construction",
       "7. The water paths between units (direction and share of recycled water) are a simplification based on counter-current washing, not confirmed against the real piping, and the recycle ratio defaults to 0% (no recycling), so enter it yourself; set and actual temperatures on the machine screen can differ, the tool assumes the set temperature is reached",
       "8. Drum units have no separate dwell time (the fabric passes at line speed); a spray dwelling box uses the dwell time you enter, about 3-10 min in real-machine examples",
       "9. Chemical dosing and padding are not included",

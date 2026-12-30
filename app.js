@@ -80,6 +80,7 @@ function applyLanguage(){
 
   renderProcessList();
   renderMethodsPanel();
+  if(typeof aiOnLangChange === "function") aiOnLangChange();
 
   const outputEl = document.getElementById("resultsOutput");
   if (outputEl && outputEl.children.length > 0) {
@@ -172,7 +173,7 @@ function createProcess(){
     fabricSpeed: 40, fabricWeight: 500, fabricLength: 1000,
     coldWaterTemp: 30,
     schema: 2, // 2 = 以「新水 L/kg」輸入（舊存檔是單元總水量）
-    // 預設範例＝Erbatech「cpb washing」實機畫面：雙鼓、雙鼓、3 個噴淋停留箱（3/7/7 分）、末端鼓；新水合計 22 L/kg
+    // 預設範例＝連續水洗機「cpb washing」實機畫面：雙鼓、雙鼓、3 個噴淋停留箱（3/7/7 分）、末端鼓；新水合計 22 L/kg
     units: [ defaultFirstUnit(), defaultMiddleUnit(),
       defaultStackedUnit([50,50,50,50], 3, 5),
       defaultStackedUnit([95,90,80,70,70,60], 7, 5),
@@ -286,7 +287,7 @@ function renderProcessCardHTML(p){
         <div class="grp-title flow-title"><span>${T("flowTitle")}</span><em>${T("flowNote")}</em></div>
         <div class="flow-strip" data-flow-id="${p.id}">${flowHTML(p)}</div>
 
-        <div class="grp-title" data-i18n="unitsTitle">${T("unitsTitle")}</div>
+        <div class="grp-title grp-row"><span>${T("unitsTitle")}</span><button type="button" class="ai-pill sm" data-aiimp-id="${p.id}">${AI_CAM_SVG}<span>${T("aiBtnHere")}</span></button></div>
         <div class="units-rows" data-unitsrows-id="${p.id}">
           ${renderUnitsRowsHTML(p)}
         </div>
@@ -296,6 +297,7 @@ function renderProcessCardHTML(p){
   `;
 }
 
+const AI_CAM_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
 const COPY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>`;
 const MOVE_UP_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`;
 const MOVE_DOWN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
@@ -438,6 +440,8 @@ function wireProcessCard(p){
     header.classList.toggle("open", !open);
     header.querySelector(".process-card-chevron").classList.toggle("open", !open);
   });
+  const aiHere = document.querySelector(`[data-aiimp-id="${p.id}"]`);
+  if(aiHere) aiHere.addEventListener("click", (e)=>{ e.stopPropagation(); aiOpen(p.id); });
   document.querySelector(`.process-name-input[data-id="${p.id}"]`).addEventListener("input", (e)=>{
     p.name = e.target.value;
   });
@@ -1166,3 +1170,270 @@ function renderGroupedBarSVG(categories, processNames){
     });
   }
 
+
+/* ============================================================
+   拍照 AI 匯入（不串 API）
+   ------------------------------------------------------------
+   流程：複製固定 AI 指令 → 使用者拿機台畫面照片問任一 AI → 把 AI 回的
+   CWH1{...} 代碼貼回來 → 預覽確認 → 新增一個水洗流程（不動現有流程）。
+   規格見專案 claude/連續水洗/AI匯入_規格.md
+   ============================================================ */
+let aiTargetId = null; // null＝新增流程；數字＝取代該流程的單元
+let aiParsed = null; // { name, speed, items:[{kind:"unit"|"padding", ...}], notes, warn }
+
+function aiStr(k){ return T(k); }
+function aiNum(v){ return (typeof v === "number" && isFinite(v)) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(Number(v)) ? Number(v) : null); }
+
+// 容錯取出 JSON：找 CWH1，去掉 ``` 與全形引號，以括號深度（略過字串內容）取出第一個完整 {...}
+function aiExtractJson(text){
+  let t = String(text || "").replace(/```[a-zA-Z]*/g, "").replace(/[\u201C\u201D\u201E\u201F\uFF02]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  let from = t.indexOf("CWH1");
+  from = t.indexOf("{", from >= 0 ? from : 0);
+  if(from < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for(let i = from; i < t.length; i++){
+    const c = t[i];
+    if(inStr){
+      if(esc) esc = false; else if(c === "\\") esc = true; else if(c === '"') inStr = false;
+    } else if(c === '"') inStr = true;
+    else if(c === "{") depth++;
+    else if(c === "}"){ depth--; if(depth === 0) return t.slice(from, i + 1); }
+  }
+  return null;
+}
+
+function aiParse(text){
+  if(!String(text || "").trim()) return { empty:true };
+  const raw = aiExtractJson(text);
+  if(!raw) return { err:"aiErrNoCode" };
+  let obj = null;
+  try{ obj = JSON.parse(raw); }
+  catch(e){
+    try{ obj = JSON.parse(raw.replace(/,\s*([}\]])/g, "$1")); }catch(e2){ return { err:"aiErrParse" }; }
+  }
+  if(!obj || typeof obj !== "object" || !Array.isArray(obj.units)) return { err:"aiErrParse" };
+  const unc = new Set((Array.isArray(obj.uncertain) ? obj.uncertain : []).map(x => String(x).replace(/\s+/g, "")));
+  const flagU = i => { for(const k of unc){ if(k.indexOf("units[" + i + "]") === 0) return true; } return false; };
+  const flagF = (i, f) => unc.has("units[" + i + "]." + f);
+  const items = [];
+  obj.units.forEach((u, i) => {
+    if(!u || typeof u !== "object") return;
+    const ty = String(u.type || "");
+    if(ty === "padding"){
+      items.push({ kind:"padding", note:String(u.note || ""), include:false, ask:flagU(i) });
+      return;
+    }
+    if(["singleDrum","doubleDrum","stackedWash","final"].indexOf(ty) < 0) return;
+    const it = { kind:"unit", type:ty, include:true, ask:flagU(i), askWater:flagF(i, "freshWater"), askTemp:flagF(i, "targetTemp") || flagF(i, "sprayTemps"), missing:false };
+    const fw = aiNum(u.freshWater);
+    if(fw === null){ it.freshWater = 0; it.missing = true; it.ask = true; it.askWater = true; } else it.freshWater = Math.max(0, fw);
+    if(ty === "stackedWash"){
+      let temps = Array.isArray(u.sprayTemps) ? u.sprayTemps.map(aiNum).filter(x => x !== null) : [];
+      if(!temps.length){ temps = [50,50,50,50]; it.missing = true; it.ask = true; it.askTemp = true; }
+      let pt = aiNum(u.processTime);
+      if(pt === null){ pt = 5; it.missing = true; it.ask = true; }
+      it.sprayTemps = temps; it.processTime = Math.max(0, pt);
+    } else {
+      const tt = aiNum(u.targetTemp);
+      it.targetTemp = (tt === null || tt <= 0) ? null : tt;
+    }
+    items.push(it);
+  });
+  if(!items.some(x => x.kind === "unit")) return { err:"aiErrNoUnit" };
+  const sp = aiNum(obj.speed);
+  return { name:String(obj.name || "").trim(), speed:(sp !== null && sp > 0) ? sp : null, items:items, notes:String(obj.notes || "").trim() };
+}
+
+// 把預覽裡勾選「帶入」的單元，轉成工具的水洗流程
+function aiBuildProcess(parsed){
+  const warns = [];
+  let list = [];
+  parsed.items.forEach(it => {
+    if(!it.include) return;
+    if(it.kind === "padding"){ list.push({ type:"doubleDrum", freshWater:0, targetTemp:null }); return; }
+    list.push(it);
+  });
+  if(!list.length) return null;
+  // 最後一個單元必須是末端鼓；不是鼓就補一個
+  const last = list[list.length - 1];
+  let finalSrc;
+  if(last.type === "stackedWash"){
+    finalSrc = { freshWater:0, targetTemp:null };
+    warns.push(aiStr("aiWarnFinal"));
+  } else {
+    finalSrc = last; list = list.slice(0, -1);
+  }
+  const units = list.map((u, i) => {
+    const ty = (u.type === "final") ? "singleDrum" : u.type;
+    if(ty === "stackedWash"){
+      const x = defaultStackedUnit(u.sprayTemps.slice(), u.processTime, u.freshWater);
+      if(i === 0) delete x.recycleRatio;
+      return x;
+    }
+    const x = { type:ty, freshWater:u.freshWater, recycleRatio:30, recycledWaterTemp:null, targetTemp:hasNumber(u.targetTemp) ? Number(u.targetTemp) : null };
+    if(i === 0) delete x.recycleRatio;
+    return x;
+  });
+  units.push({ freshWater:finalSrc.freshWater || 0, recycleRatio:70, targetTemp:hasNumber(finalSrc.targetTemp) ? Number(finalSrc.targetTemp) : null });
+  processIdCounter++;
+  const p = {
+    id: processIdCounter,
+    name: parsed.name || (T("processNameDefault") + " " + (processes.length + 1)),
+    fabricSpeed: parsed.speed !== null ? parsed.speed : 40, fabricWeight: 500, fabricLength: 1000,
+    coldWaterTemp: 30, schema: 2, units: units
+  };
+  // 第一單元沒有回流比欄位；補上不影響計算，但保持與預設範例一致
+  return { process:p, warns:warns };
+}
+
+function aiUnitTitle(it, n){
+  if(it.kind === "padding") return aiStr("aiPadding");
+  if(it.type === "final") return T("finalColdUnitLabel");
+  return getUnitTypeName(it.type);
+}
+
+function aiRenderPreview(){
+  const box = document.getElementById("aiPreview");
+  const step3 = document.getElementById("aiStep3");
+  const go = document.getElementById("aiGo");
+  if(!aiParsed || !aiParsed.items){ step3.style.display = "none"; box.innerHTML = ""; go.disabled = true; return; }
+  step3.style.display = "";
+  const P = aiParsed;
+  const esc = escapeHtmlE;
+  let h = `<div class="ai-sec">${aiStr("aiSecProc")}</div>
+    <div class="ai-row"><span class="k">${aiStr("aiName")}</span><span class="v">${P.name ? esc(P.name) : "—"}</span>${P.name ? `<span class="ai-ok">✓</span>` : `<span class="ai-no">${aiStr("aiNone")}</span>`}</div>
+    <div class="ai-row"><span class="k">${aiStr("aiSpeed")}</span><span class="v">${P.speed !== null ? P.speed + " m/min" : "—"}</span>${P.speed !== null ? `<span class="ai-ok">✓</span>` : `<span class="ai-no">${aiStr("aiNone")}</span>`}</div>
+    <div class="ai-sec">${aiStr("aiSecUnits")}</div>`;
+  let n = 0;
+  P.items.forEach((it, i) => {
+    const tg = `<label class="ai-tg">${aiStr("aiInclude")}<input type="checkbox" data-aiinc="${i}" ${it.include ? "checked" : ""}><span class="ai-sw"></span></label>`;
+    if(it.kind === "padding"){
+      h += `<div class="ai-unit skip${it.include ? "" : ""}"><div class="ai-unit-h"><span class="ai-unit-n">–</span>${aiStr("aiPadding")}${tg}</div>
+        <div class="ai-unit-d">${it.include ? "" : aiStr("aiSkipped") + "　"}${it.note ? "（" + esc(it.note) + "）" : ""}</div></div>`;
+      if(it.include) n++;
+      return;
+    }
+    if(it.include) n++;
+    const mark = it.ask ? `<span class="ai-q">${aiStr("aiAsk")}</span>` : `<span class="ai-ok">✓</span>`;
+    const water = `${aiStr("aiWater")} ${it.askWater ? `<span class="ai-u">${it.freshWater}</span>` : it.freshWater} L/kg`;
+    let d;
+    if(it.type === "stackedWash"){
+      d = `${aiStr("aiSpray")} ${it.askTemp ? `<span class="ai-u">${it.sprayTemps.join("/")}</span>` : it.sprayTemps.join("/")}°C｜${aiStr("aiDwell")} ${it.processTime} ${aiStr("aiMin")}｜${water}`;
+    } else {
+      d = `${water}｜${aiStr("aiTarget")} ${it.targetTemp !== null ? (it.askTemp ? `<span class="ai-u">${it.targetTemp}</span>` : it.targetTemp) + "°C" : aiStr("aiNoHeat")}`;
+    }
+    h += `<div class="ai-unit${it.include ? "" : " off"}"><div class="ai-unit-h"><span class="ai-unit-n">${it.include ? n : "–"}</span>${aiUnitTitle(it)}　${mark}${tg}</div><div class="ai-unit-d">${d}</div></div>`;
+  });
+  if(P.notes) h += `<div class="ai-warn">${aiStr("aiWarnNote")}${esc(P.notes)}</div>`;
+  const built = aiBuildProcess(P);
+  if(built && built.warns.length) h += `<div class="ai-warn">${built.warns.map(esc).join("<br>")}</div>`;
+  box.innerHTML = h;
+  go.disabled = !built;
+}
+
+function aiRefreshFromText(){
+  const r = aiParse(document.getElementById("aiPaste").value);
+  const msg = document.getElementById("aiMsg");
+  if(r.empty){ aiParsed = null; msg.innerHTML = ""; }
+  else if(r.err){ aiParsed = null; msg.innerHTML = `<div class="ai-err">${aiStr(r.err)}</div>`; }
+  else { aiParsed = r; msg.innerHTML = ""; }
+  aiRenderPreview();
+}
+
+function aiOnLangChange(){
+  aiFillStatic();
+  const sheet = document.getElementById("aiSheet");
+  if(sheet && sheet.classList.contains("show")){
+    const r = aiParsed;
+    if(r) aiRenderPreview();
+    else { const m = document.getElementById("aiMsg"); if(m.firstChild) aiRefreshFromText(); }
+  }
+}
+function aiFillStatic(){
+  document.querySelectorAll("#aiSheet [data-i18n]").forEach(el => { el.textContent = T(el.getAttribute("data-i18n")); });
+  document.querySelectorAll("#aiSheet [data-i18n-placeholder]").forEach(el => { el.placeholder = T(el.getAttribute("data-i18n-placeholder")); });
+  if(typeof aiApplyTarget === "function" && document.getElementById("aiTargetTag")) aiApplyTarget();
+}
+
+function aiTargetProc(){ return aiTargetId === null ? null : findProcess(aiTargetId); }
+function aiApplyTarget(){
+  const tp = aiTargetProc();
+  if(aiTargetId !== null && !tp) aiTargetId = null;
+  const t = aiTargetProc();
+  const tag = document.getElementById("aiTargetTag");
+  tag.style.display = t ? "" : "none";
+  tag.textContent = t ? T("aiTargetTag").replace("{name}", t.name || "") : "";
+  document.getElementById("aiSub").textContent = t ? T("aiSubReplace") : T("aiSub");
+  document.getElementById("aiGo").textContent = t ? T("aiGoReplace") : T("aiImport");
+  document.getElementById("aiFoot").textContent = t ? T("aiFootReplace") : T("aiFoot");
+}
+function aiOpen(targetId){
+  aiTargetId = (typeof targetId === "number") ? targetId : null;
+  aiFillStatic();
+  aiApplyTarget();
+  document.getElementById("aiPaste").value = "";
+  document.getElementById("aiCopyNote").textContent = "";
+  document.getElementById("aiCopyFallback").style.display = "none";
+  aiParsed = null; aiRefreshFromText();
+  document.getElementById("aiDim").classList.add("show");
+  document.getElementById("aiSheet").classList.add("show");
+}
+function aiClose(){
+  document.getElementById("aiDim").classList.remove("show");
+  document.getElementById("aiSheet").classList.remove("show");
+}
+function aiCopyPrompt(){
+  const text = T("aiPromptText");
+  const note = document.getElementById("aiCopyNote");
+  const fb = document.getElementById("aiCopyFallback");
+  const showFail = () => { note.textContent = aiStr("aiCopyFail"); note.style.color = "var(--danger)"; fb.value = text; fb.style.display = "block"; fb.focus(); fb.select(); };
+  const ok = () => { note.textContent = aiStr("aiCopied"); note.style.color = ""; fb.style.display = "none"; };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(ok, () => {
+      fb.value = text; fb.style.display = "block"; fb.select();
+      let done = false; try{ done = document.execCommand("copy"); }catch(e){}
+      done ? ok() : showFail();
+    });
+  } else {
+    fb.value = text; fb.style.display = "block"; fb.select();
+    let done = false; try{ done = document.execCommand("copy"); }catch(e){}
+    done ? ok() : showFail();
+  }
+}
+function aiDoImport(){
+  if(!aiParsed) return;
+  const built = aiBuildProcess(aiParsed);
+  if(!built) return;
+  const tp = aiTargetProc();
+  if(tp){
+    if(!confirm(T("aiConfirmReplace").replace("{name}", tp.name || ""))) return;
+    tp.units = built.process.units;
+    if(aiParsed.speed !== null) tp.fabricSpeed = aiParsed.speed;
+    uiOpen[tp.id] = new Set([0]);
+    renderProcessList();
+    aiClose();
+    const c0 = document.querySelector(`.process-card[data-id="${tp.id}"]`);
+    if(c0 && c0.scrollIntoView) c0.scrollIntoView({ block:"start", behavior:"smooth" });
+    return;
+  }
+  processes.push(built.process);
+  renderProcessList();
+  aiClose();
+  const card = document.querySelector(`.process-card[data-id="${built.process.id}"]`);
+  if(card && card.scrollIntoView) card.scrollIntoView({ block:"start", behavior:"smooth" });
+}
+
+document.getElementById("aiImportBtn").addEventListener("click", aiOpen);
+document.getElementById("aiCancel").addEventListener("click", aiClose);
+document.getElementById("aiDim").addEventListener("click", aiClose);
+document.getElementById("aiCopyBtn").addEventListener("click", aiCopyPrompt);
+document.getElementById("aiGo").addEventListener("click", aiDoImport);
+document.getElementById("aiPaste").addEventListener("input", aiRefreshFromText);
+document.getElementById("aiPreview").addEventListener("change", e => {
+  const el = e.target;
+  if(el && el.getAttribute && el.getAttribute("data-aiinc") !== null && aiParsed){
+    aiParsed.items[Number(el.getAttribute("data-aiinc"))].include = el.checked;
+    aiRenderPreview();
+  }
+});
+aiFillStatic();

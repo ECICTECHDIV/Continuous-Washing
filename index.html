@@ -362,6 +362,66 @@
     padding:4px 10px;
   }
   .add-row-btn:active{text-decoration:underline;}
+  /* ---- 拍照 AI 匯入 ---- */
+  .proc-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;}
+  .ai-pill{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--brand);color:var(--brand);background:var(--surface);border-radius:999px;padding:6px 12px;font-weight:700;font-size:.8rem;cursor:pointer;font-family:inherit;}
+  .ai-pill{white-space:nowrap;}
+  .ai-pill svg{width:16px;height:16px;flex:none;}
+  .ai-pill:active{background:var(--brand-tint);}
+  .grp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .ai-pill.sm{padding:4px 10px;font-size:.74rem;font-weight:700;margin:-2px 0;}
+  .ai-pill.sm svg{width:14px;height:14px;}
+  .ai-target{display:inline-block;background:var(--brand-tint);color:var(--brand);border-radius:6px;padding:3px 9px;font-size:.74rem;font-weight:700;margin:0 0 10px;}
+  .ai-dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:900;display:none;}
+  .ai-dim.show{display:block;}
+  .ai-sheet{position:fixed;left:0;right:0;bottom:0;top:48px;max-width:560px;margin:0 auto;background:var(--surface);border-radius:18px 18px 0 0;z-index:901;display:none;flex-direction:column;}
+  .ai-sheet.show{display:flex;}
+  .ai-body{flex:1;overflow-y:auto;padding:16px 16px 8px;-webkit-overflow-scrolling:touch;}
+  .ai-body h2{margin:0;font-size:1.1rem;}
+  .ai-sub{font-size:.76rem;color:var(--ink-soft);margin:4px 0 12px;line-height:1.5;}
+  .ai-step{display:flex;gap:10px;margin-bottom:14px;}
+  .ai-sn{flex:0 0 22px;height:22px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:.74rem;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+  .ai-step-main{flex:1;min-width:0;}
+  .ai-step-main > b{font-size:.88rem;}
+  .ai-step-main > p{margin:2px 0 6px;font-size:.76rem;color:var(--ink-soft);line-height:1.45;}
+  .ai-copy-btn{background:var(--brand);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:.8rem;cursor:pointer;font-family:inherit;}
+  .ai-copy-btn:active{background:var(--brand-dark);}
+  .ai-copy-note{font-size:.74rem;color:var(--good);margin-left:8px;}
+  .ai-copy-fallback{width:100%;margin-top:6px;height:70px;font:.68rem/1.4 ui-monospace,monospace;display:none;}
+  .ai-paste{width:100%;height:72px;border:1px solid var(--border-strong);border-radius:8px;padding:8px;font:.72rem/1.4 ui-monospace,monospace;color:var(--ink);resize:vertical;background:var(--surface);}
+  .ai-err{margin-top:8px;font-size:.78rem;color:var(--danger);background:var(--danger-tint);border-radius:6px;padding:7px 9px;line-height:1.45;}
+  .ai-warn{margin-top:8px;font-size:.74rem;color:#8A5A12;background:#FBF3E3;border-left:3px solid #D9A441;border-radius:6px;padding:6px 8px;line-height:1.45;}
+  .ai-sec{font-size:.72rem;font-weight:700;color:var(--brand);margin:10px 0 4px;display:flex;gap:6px;align-items:center;}
+  .ai-sec:after{content:"";flex:1;height:1px;background:var(--brand-tint);}
+  .ai-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--border);font-size:.78rem;}
+  .ai-row .k{flex:0 0 64px;color:var(--ink-soft);}
+  .ai-row .v{flex:1;font-weight:600;word-break:break-word;}
+  .ai-ok{color:var(--good);font-weight:700;font-size:.74rem;}
+  .ai-q{color:#8A5A12;font-weight:700;font-size:.7rem;background:#FFF6E0;border-radius:999px;padding:1px 8px;white-space:nowrap;}
+  .ai-no{color:var(--ink-faint);font-size:.72rem;}
+  .ai-u{background:#FFF6E0;border-radius:4px;padding:1px 4px;}
+  .ai-unit{border:1px solid var(--border);border-radius:10px;margin:6px 0;padding:7px 9px;font-size:.78rem;}
+  .ai-unit-h{display:flex;gap:8px;align-items:center;font-weight:700;}
+  .ai-unit-n{flex:none;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#fff;font-size:.68rem;display:flex;align-items:center;justify-content:center;}
+  .ai-unit-d{margin:3px 0 0 28px;color:var(--ink-soft);font-size:.74rem;line-height:1.5;}
+  .ai-unit.skip{background:var(--surface-alt);border-style:dashed;}
+  .ai-unit.skip .ai-unit-h,.ai-unit.skip .ai-unit-d{color:var(--ink-faint);}
+  .ai-unit.skip .ai-unit-n{background:var(--ink-faint);}
+  .ai-unit.off{opacity:.55;}
+  .ai-tg{position:relative;margin-left:auto;display:flex;align-items:center;gap:5px;font-size:.68rem;color:var(--ink-soft);font-weight:400;cursor:pointer;}
+  .ai-tg input{position:absolute;opacity:0;pointer-events:none;}
+  .ai-sw{width:30px;height:17px;border-radius:999px;background:var(--border-strong);position:relative;display:inline-block;flex:none;}
+  .ai-sw:after{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .12s;}
+  .ai-tg input:checked + .ai-sw{background:var(--brand);}
+  .ai-tg input:checked + .ai-sw:after{left:15px;}
+  .ai-foot{border-top:1px solid var(--border);padding:10px 16px 12px;background:var(--surface);}
+  .ai-fb{display:flex;gap:10px;}
+  .ai-fb button{flex:1;padding:10px;border-radius:8px;font-weight:700;font-size:.88rem;cursor:pointer;font-family:inherit;}
+  .ai-cancel{background:var(--surface);border:1px solid var(--border-strong);color:var(--ink-soft);}
+  .ai-go{background:var(--brand);border:1px solid var(--brand);color:#fff;}
+  .ai-go:disabled{opacity:.4;cursor:not-allowed;}
+  .ai-fn{font-size:.66rem;color:var(--ink-faint);margin-top:6px;text-align:center;line-height:1.4;}
+  @media (min-width:640px){ .ai-sheet{top:5vh;bottom:5vh;border-radius:18px;} }
   .clear-link{
     font-size:.82rem;
     color:var(--ink-soft);
@@ -814,7 +874,10 @@
   <section class="panel" id="panel-process">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0;margin-bottom:0.25rem;">
       <h2 style="margin:0;font-size:1.1rem;" data-i18n="processSettingsTitle">水洗流程設定</h2>
-      <button type="button" class="clear-link" id="clearProcessBtn" data-i18n="clearBtn">清除</button>
+      <div class="proc-head-actions">
+        <button type="button" class="ai-pill" id="aiImportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-i18n="aiBtn">拍照匯入新流程</span></button>
+        <button type="button" class="clear-link" id="clearProcessBtn" data-i18n="clearBtn">清除</button>
+      </div>
     </div>
     <div id="processList"></div>
     <button type="button" class="btn" id="addProcessBtn" data-i18n="addProcessBtn">＋ 新增水洗流程</button>
@@ -840,11 +903,28 @@
 
 <footer class="app-footer no-print">
   <a href="https://everlight-ccbu.com/" target="_blank" rel="noopener">everlight-ccbu.com</a>
-  <div class="app-version">v2026.12.29-8</div>
+  <div class="app-version">v2026.12.30-2</div>
 </footer>
 
 <!-- 註冊 Service Worker：離線可用 -->
 
+<div class="ai-dim" id="aiDim"></div>
+<div class="ai-sheet" id="aiSheet" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+  <div class="ai-body">
+    <h2 id="aiTitle" data-i18n="aiTitle">拍照 AI 匯入</h2>
+    <div class="ai-sub" id="aiSub" data-i18n="aiSub"></div>
+    <div class="ai-target" id="aiTargetTag" style="display:none;"></div>
+    <div class="ai-step"><div class="ai-sn">1</div><div class="ai-step-main"><b data-i18n="aiStep1"></b><p data-i18n="aiStep1Desc"></p>
+      <button type="button" class="ai-copy-btn" id="aiCopyBtn" data-i18n="aiCopyBtn"></button><span class="ai-copy-note" id="aiCopyNote"></span>
+      <textarea class="ai-copy-fallback" id="aiCopyFallback" readonly></textarea></div></div>
+    <div class="ai-step"><div class="ai-sn">2</div><div class="ai-step-main"><b data-i18n="aiStep2"></b><p data-i18n="aiStep2Desc"></p>
+      <textarea class="ai-paste" id="aiPaste" spellcheck="false" autocomplete="off" data-i18n-placeholder="aiPastePh"></textarea>
+      <div id="aiMsg"></div></div></div>
+    <div class="ai-step" id="aiStep3" style="display:none;"><div class="ai-sn">3</div><div class="ai-step-main"><b data-i18n="aiStep3"></b><div id="aiPreview"></div></div></div>
+  </div>
+  <div class="ai-foot"><div class="ai-fb"><button type="button" class="ai-cancel" id="aiCancel" data-i18n="aiCancel"></button><button type="button" class="ai-go" id="aiGo" data-i18n="aiImport" disabled></button></div>
+    <div class="ai-fn" id="aiFoot" data-i18n="aiFoot"></div></div>
+</div>
 <script src="./data.js"></script>
 <script src="./app.js"></script>
 </body>

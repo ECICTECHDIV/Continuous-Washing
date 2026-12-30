@@ -31,7 +31,7 @@ function methodGroupHTML(titleKey, linesKey){
   const lines = TRANSLATIONS[state.lang][linesKey] || [];
   return `
     <div class="grp-title">${T(titleKey)}</div>
-    <ol class="method-list">${lines.map(line => `<li>${line}</li>`).join("")}</ol>
+    <ol class="method-list">${lines.map(line => `<li>${String(line).replace(/^\s*\d+[.、]\s*/, "")}</li>`).join("")}</ol>
   `;
 }
 function renderMethodsPanel(){
@@ -73,7 +73,7 @@ function applyLanguage(){
   updateSetList();
 
   processes.forEach((p, i) => {
-    if (/^(流程|Line) \d+$/.test(p.name)) {
+    if (/^(流程|Line|Process) \d+$/.test(p.name)) {
       p.name = (state.lang === "en" ? "Line " : "流程 ") + (i + 1);
     }
   });
@@ -403,27 +403,27 @@ function renderUnitRowHTML(p, idx, u, role){
   html += `<div class="sec-title">${T("sectionWater")}</div><div class="unit-grid">
     <div><label>${T("waterRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="totalWater" value="${u.totalWater}" step="0.1" min="0"></div>`;
   if(!isFirst){
-    html += `<div><label>${T("recycleRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycleRatio" value="${u.recycleRatio}" min="0" max="80"></div>`;
-  }
-  if(!isFinal){
-    const manual = hasNumber(u.recycledWaterTemp) ? u.recycledWaterTemp : "";
-    html += `<div><label>${T("recycledWaterTempLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycledWaterTemp" value="${manual}" placeholder="${autoTempText(p, idx)}"></div>`;
+    html += `<div><label title="${T("recycleRatioHint")}">${T("recycleRatioLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycleRatio" value="${u.recycleRatio}" min="0" max="80"></div>`;
   }
   html += `</div><div class="total-note" data-utotal="${idx}">${totalNoteText(p, idx)}</div><div class="sec-title">${T("sectionTemp")}</div>`;
 
+  const recvInput = isFinal ? "" : (() => {
+    const manual = hasNumber(u.recycledWaterTemp) ? u.recycledWaterTemp : "";
+    return `<div><label title="${T("recycledWaterTempHint")}">${T("recycledWaterTempLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="recycledWaterTemp" value="${manual}" placeholder="${autoTempText(p, idx)}"></div>`;
+  })();
   if(!isFinal && u.type === "stackedWash"){
-    html += `<div class="spray-top">
+    html += `<div class="unit-grid three">${recvInput}
         <div><label>${T("sprayCountLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayCount" value="${u.sprayCount}" min="1"></div>
         <div><label>${T("processTimeLabel")}</label><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="processTime" value="${u.processTime}" step="0.1" min="0"></div>
-        <button type="button" class="mini-btn" data-sametemp="${idx}" title="${T("sameTempHint")}">${T("sameTempBtn")}</button>
       </div>
+      <div class="spray-row"><span class="spray-cap">${T("sprayTempsCap")}</span><button type="button" class="mini-btn" data-sametemp="${idx}" title="${T("sameTempHint")}">${T("sameTempBtn")}</button></div>
       <div class="spray-grid">
         ${u.sprayTemps.map((t,si)=>`<div><span>${T("sprayShort").replace("{i}", si+1)}</span><input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="sprayTemp" data-sprayidx="${si}" value="${t}"></div>`).join("")}
       </div>`;
   } else {
-    // 鼓式單元與末端單元：留空＝不加熱
+    // 鼓式單元與末端單元：目標溫度留空＝不加熱（欄位內顯示「不加熱」）
     const manual = hasNumber(u.targetTemp) ? u.targetTemp : "";
-    html += `<div class="unit-grid"><div><label>${T("finalTargetTempLabel")}</label>
+    html += `<div class="unit-grid">${recvInput}<div><label>${T("finalTargetTempLabel")}</label>
       <input type="number" class="u-input" data-pid="${pid}" data-uidx="${idx}" data-field="targetTemp" value="${manual}" placeholder="${T("finalNoHeatPh")}"></div></div>`;
   }
 
@@ -1027,6 +1027,10 @@ function notCountedNote(p){
   return `<p class="warn-note" style="margin:0 0 12px;">${T("ncNote").replace("{items}", items.join(state.lang === "en" ? ", " : "、"))}</p>`;
 }
 // 與第一個流程比較（每公斤布料）：回傳小字百分比；綠＝較低、紅＝較高
+// 結果卡片的進布條件列：標籤去掉「(單位)」與結尾冒號，避免和後面的數值單位重複
+function condLabel(key){
+  return T(key).replace(/\s*[(（][^)）]*[)）]\s*:?\s*$/, "").replace(/:\s*$/, "");
+}
 function resDelta(cur, base){
   if(!isFinite(cur) || !isFinite(base) || base === 0) return "";
   const pct = (cur / base - 1) * 100;
@@ -1077,7 +1081,7 @@ function renderResultsOutput(results){
   container.innerHTML = compareHtml + `<div class="results-grid">${results.map((r,i)=>`
     <div class="card result-card" style="border-top:4px solid ${CHART_COLORS[i % CHART_COLORS.length]};">
       <h2>${escapeHtmlE(r.name)}</h2>
-      <p class="res-cond">${T("fabricSpeedLabel")} ${r.fabricSpeed} m/min ｜ ${T("fabricWeightLabel")} ${(r.fabricWeight*1000/r.fabricLength).toFixed(0)} g/m ｜ ${T("fabricLengthLabel")} ${r.fabricLength} m ｜ ${T("coldWaterTempLabel")} ${r.inletTemp}°C</p>
+      <p class="res-cond">${condLabel("fabricSpeedLabel")} ${r.fabricSpeed} m/min ｜ ${condLabel("fabricWeightLabel")} ${(r.fabricWeight*1000/r.fabricLength).toFixed(0)} g/m ｜ ${condLabel("fabricLengthLabel")} ${r.fabricLength} m ｜ ${condLabel("coldWaterTempLabel")} ${r.inletTemp}°C</p>
       ${notCountedNote(processes[i])}
       <table class="result-data-table">
         <thead>

@@ -1011,6 +1011,14 @@ function notCountedNote(p){
   if(!items.length) return "";
   return `<p class="warn-note" style="margin:0 0 12px;">${T("ncNote").replace("{items}", items.join(state.lang === "en" ? ", " : "、"))}</p>`;
 }
+// 與第一個流程比較（每公斤布料）：回傳小字百分比；綠＝較低、紅＝較高
+function resDelta(cur, base){
+  if(!isFinite(cur) || !isFinite(base) || base === 0) return "";
+  const pct = (cur / base - 1) * 100;
+  if(Math.abs(pct) < 0.05) return `<br><span class="rd-delta zero">±0%</span>`;
+  const s = (pct > 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%";
+  return `<br><span class="rd-delta ${pct > 0 ? "up" : "down"}">${s}</span>`;
+}
 function renderResultsOutput(results){
   const container = document.getElementById("resultsOutput");
   if(results.length === 0){
@@ -1041,17 +1049,18 @@ function renderResultsOutput(results){
           <tr><th></th><th>${T("totalConsumptionCol")}</th><th>${T("perKgCol")}</th></tr>
         </thead>
         <tbody>
-          <tr><td>${T("waterResultLabel")}</td><td><span class="rdv">${numFmt(r.waterConsumption,1)}</span><span class="rdu"> L</span></td><td><span class="rdv">${numFmt(r.waterConsumption/r.fabricWeight,2)}</span><span class="rdu"> L/kg</span></td></tr>
-          <tr><td>${T("thermalResultLabel")}</td><td><span class="rdv">${numFmt(r.thermalEnergy,2)}</span><span class="rdu"> kWh</span></td><td><span class="rdv">${numFmt(r.thermalEnergy/r.fabricWeight,3)}</span><span class="rdu"> kWh/kg</span></td></tr>
-          <tr><td>${T("electricityResultLabel")}</td><td><span class="rdv">${numFmt(r.totalElectricityConsumption,2)}</span><span class="rdu"> kWh</span></td><td><span class="rdv">${numFmt(r.totalElectricityConsumption/r.fabricWeight,3)}</span><span class="rdu"> kWh/kg</span></td></tr>
-          <tr><td>${T("steamResultLabel")}</td><td><span class="rdv">${numFmt(r.steamConsumption,1)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.steamConsumption/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span></td></tr>
-          <tr><td>${T("fuelResultLabel")}</td><td><span class="rdv">${numFmt(r.fuelConsumption,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.fuelConsumption/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span></td></tr>
-          <tr><td>${T("electricityCarbonLabel")}</td><td><span class="rdv">${numFmt(r.electricityCarbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.electricityCarbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span></td></tr>
-          <tr><td>${T("fuelCarbonLabel")}</td><td><span class="rdv">${numFmt(r.fuelCarbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.fuelCarbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span></td></tr>
-          <tr><td>${T("carbonResultLabel")}</td><td><span class="rdv">${numFmt(r.carbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.carbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span></td></tr>
-          <tr><td>${T("timeResultLabel")}</td><td colspan="2"><span class="rdv">${numFmt(r.totalProcessTime,1)}</span><span class="rdu"> ${state.lang==="en"?"min":"分鐘"}</span></td></tr>
+          <tr><td>${T("waterResultLabel")}</td><td><span class="rdv">${numFmt(r.waterConsumption,1)}</span><span class="rdu"> L</span></td><td><span class="rdv">${numFmt(r.waterConsumption/r.fabricWeight,2)}</span><span class="rdu"> L/kg</span>${i>0?resDelta(r.waterConsumption/r.fabricWeight, results[0].waterConsumption/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("thermalResultLabel")}</td><td><span class="rdv">${numFmt(r.thermalEnergy,2)}</span><span class="rdu"> kWh</span></td><td><span class="rdv">${numFmt(r.thermalEnergy/r.fabricWeight,3)}</span><span class="rdu"> kWh/kg</span>${i>0?resDelta(r.thermalEnergy/r.fabricWeight, results[0].thermalEnergy/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("electricityResultLabel")}</td><td><span class="rdv">${numFmt(r.totalElectricityConsumption,2)}</span><span class="rdu"> kWh</span></td><td><span class="rdv">${numFmt(r.totalElectricityConsumption/r.fabricWeight,3)}</span><span class="rdu"> kWh/kg</span>${i>0?resDelta(r.totalElectricityConsumption/r.fabricWeight, results[0].totalElectricityConsumption/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("steamResultLabel")}</td><td><span class="rdv">${numFmt(r.steamConsumption,1)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.steamConsumption/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span>${i>0?resDelta(r.steamConsumption/r.fabricWeight, results[0].steamConsumption/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("fuelResultLabel")}</td><td><span class="rdv">${numFmt(r.fuelConsumption,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.fuelConsumption/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span>${i>0?resDelta(r.fuelConsumption/r.fabricWeight, results[0].fuelConsumption/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("electricityCarbonLabel")}</td><td><span class="rdv">${numFmt(r.electricityCarbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.electricityCarbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span>${i>0?resDelta(r.electricityCarbonEmissions/r.fabricWeight, results[0].electricityCarbonEmissions/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("fuelCarbonLabel")}</td><td><span class="rdv">${numFmt(r.fuelCarbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.fuelCarbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span>${i>0?resDelta(r.fuelCarbonEmissions/r.fabricWeight, results[0].fuelCarbonEmissions/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("carbonResultLabel")}</td><td><span class="rdv">${numFmt(r.carbonEmissions,2)}</span><span class="rdu"> kg</span></td><td><span class="rdv">${numFmt(r.carbonEmissions/r.fabricWeight,3)}</span><span class="rdu"> kg/kg</span>${i>0?resDelta(r.carbonEmissions/r.fabricWeight, results[0].carbonEmissions/results[0].fabricWeight):""}</td></tr>
+          <tr><td>${T("timeResultLabel")}</td><td colspan="2"><span class="rdv">${numFmt(r.totalProcessTime,1)}</span><span class="rdu"> ${state.lang==="en"?"min":"分鐘"}</span>${i>0?resDelta(r.totalProcessTime, results[0].totalProcessTime):""}</td></tr>
         </tbody>
       </table>
+      ${i>0?`<p class="res-dnote">${T("deltaNote").replace("{name}", escapeHtmlE(results[0].name))}</p>`:""}
       <details class="res-det"><summary>${T("unitDetailsTitle")}（${(processes[i].units || []).length}）</summary><div class="process-summary">${renderUnitsSummaryTable(r)}</div></details>
     </div>
   `).join("")}</div>`;

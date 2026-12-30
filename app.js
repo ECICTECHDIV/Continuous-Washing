@@ -1019,6 +1019,26 @@ function resDelta(cur, base){
   const s = (pct > 0 ? "+" : "−") + Math.abs(pct).toFixed(1) + "%";
   return `<br><span class="rd-delta ${pct > 0 ? "up" : "down"}">${s}</span>`;
 }
+function renderCompareTable(results){
+  const en = state.lang === "en";
+  const rows = [
+    [en?"Water (L/kg)":"用水 (L/kg)", r=>r.waterConsumption/r.fabricWeight, 2],
+    [en?"Thermal (kWh/kg)":"熱能 (kWh/kg)", r=>r.thermalEnergy/r.fabricWeight, 3],
+    [en?"Electricity (kWh/kg)":"電力 (kWh/kg)", r=>r.totalElectricityConsumption/r.fabricWeight, 3],
+    [en?"Steam (kg/kg)":"蒸汽 (kg/kg)", r=>r.steamConsumption/r.fabricWeight, 3],
+    [en?"Total carbon (kg/kg)":"總碳排 (kg/kg)", r=>r.carbonEmissions/r.fabricWeight, 3],
+    [en?"Time (min)":"時間 (分鐘)", r=>r.totalProcessTime, 1]
+  ];
+  const two = results.length === 2;
+  const head = results.map((r,i)=>`<th><span class="cmp-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>${escapeHtmlE(r.name)}</th>`).join("") + (two ? `<th>${en?"Diff":"差異"}</th>` : "");
+  const body = rows.map(([label, f, dg])=>{
+    const base = f(results[0]);
+    const cells = results.map((r,i)=>`<td>${numFmt(f(r),dg)}${(!two && i>0) ? resDelta(f(r), base) : ""}</td>`).join("");
+    const diff = two ? `<td class="cmp-diff">${resDelta(f(results[1]), base).replace("<br>","") || "—"}</td>` : "";
+    return `<tr><th scope="row">${label}</th>${cells}${diff}</tr>`;
+  }).join("");
+  return `<div class="card"><h2>${en?"Side-by-side":"並排對照"}</h2><div class="cmp-scroll"><table class="cmp-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="res-dnote">${T("cmpNote").replace("{name}", escapeHtmlE(results[0].name))}</p></div>`;
+}
 function renderResultsOutput(results){
   const container = document.getElementById("resultsOutput");
   if(results.length === 0){
@@ -1026,7 +1046,7 @@ function renderResultsOutput(results){
     return;
   }
 
-  const compareHtml = results.length >= 2 ? `
+  const compareHtml = results.length >= 2 ? renderCompareTable(results) + `
     <div class="compare-grid">
       <div class="card">
         <h2>${T("waterCompareTitle")}</h2>
